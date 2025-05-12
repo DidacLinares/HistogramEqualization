@@ -7,11 +7,36 @@
 
 using namespace std;
 
+#define PINNED 0
+#define THREADS 1024
+
 
 #define STB_IMAGE_IMPLEMENTATION
 #include "stb_image.h"
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include "stb_image_write.h"
+
+
+__global__ void toYCbCr(int N, unsigned char *z) {
+  int i = blockIdx.x * blockDim.x + threadIdx.x;
+  int ind = i*3;
+  if (i < N) {
+    int Y = (int) (16 + 0.25679890625*z[ind+0] + 0.50412890625*z[ind+1] + 0.09790625*z[ind+2]);
+    int Cb = (int) (128 - 0.168736*z[ind+0] - 0.331264*z[ind+1] +0.5*z[ind+2]);
+    int Cr = (int) (128 + 0.5*z[ind+0] - 0.418688*z[ind+01] - 0.081312*z[ind+2]);
+
+    z[ind+0] = Y;
+    z[ind+1] = Cb;
+    z[ind+2] = Cr;
+  }
+
+
+  
+
+  // Aqui va vuestro codigo
+}
+
+
 
 char *fileIN, *fileOUT;
 unsigned char *image;
@@ -43,7 +68,6 @@ int loadImg(char* fileIN, char* fileOUT)
   return(0);
 
 }
-
 
 //Histogram Equalization with CPU
 static int eq_CPU(unsigned char *input_ptr){
@@ -135,8 +159,7 @@ int main(int argc, char** argv)
       eq_CPU(image);
     t2=GetTime();
     TiempoSEQ = (t2 - t1) / 10.0;
-    cudaEventRecord(E0, 0);
-    cudaEventSynchronize(E0);
+    
     string output_name;
     //Save the image
     printf("Saving output image..\n");
@@ -147,28 +170,70 @@ int main(int argc, char** argv)
 
     printf("Image saved!\n");
 
-    //Obtenir memoria
+    unsigned char *ima, *dZ;
+
+    N = height*width;
+    nThreads = THREADS;
+    nBlocks = (N + nThreads - 1)/nThreads;  // Funciona bien en cualquier caso
+    numBytes = N * sizeof(float);
+    dim3 dimGrid(nBlocks, 1, 1);
+    dim3 dimBlock(nThreads, 1, 1);
+
+    //Obtenir memoria host
+    if (PINNED) {
+    // Obtiene Memoria [pinned] en el host
+    cudaMallocHost((unsigned char**)&ima, numBytes);
+    }
+    else {
+      // Obtener Memoria en el host
+      ima = (unsigned char*) malloc(numBytes);  
+    }
+    ima = image;
+    cudaEventRecord(E0, 0);
+    cudaEventSynchronize(E0);
+
+    //Obtenir memoria device
+    cudaMalloc((float**)&dZ, numBytes); 
+    CheckCudaError((char *) "Obtener Memoria en el device", __LINE__); 
+    //Copiar a device
+    cudaMemcpy(dZ, image, numBytes, cudaMemcpyHostToDevice);
+    CheckCudaError((char *) "Copiar Datos Host --> Device", __LINE__);
     cudaEventRecord(E1, 0);
     cudaEventSynchronize(E1);
 
 
-    //Copiar a device
+    //kernel
+    toYCbCr<<<dimGrid, dimBlock>>>(N, dZ);
+    CheckCudaError((char *) "Invocar Kernel", __LINE__);
     cudaEventRecord(E2, 0);
     cudaEventSynchronize(E2);
 
 
-    // Kernel
+    // Obtener resultado
+    cudaMemcpy(image, dZ, numBytes, cudaMemcpyDeviceToHost); 
+    CheckCudaError((char *) "Copiar Datos Device --> Host", __LINE__);
+    
+    //Alliberar memoria
+    cudaDeviceSynchronize();
+    cudaFree(dZ);
+
+
+    printf("Saving output image2..\n");
+    stbi_write_png(name2 ,width,height,pixelWidth,image,0);
+
+    printf("Image saved!\n");
+
+
 
     cudaEventRecord(E3, 0);
     cudaEventSynchronize(E3);
 
-    // Copiar a device
+
     cudaEventRecord(E4, 0);
     cudaEventSynchronize(E4);
 
   
-    //Alliberar memoria
-    cudaDeviceSynchronize();
+    
 
     cudaEventRecord(E5, 0);
     cudaEventSynchronize(E5);
