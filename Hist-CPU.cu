@@ -18,7 +18,7 @@ unsigned char *image;
 int width, height, pixelWidth; //meta info de la imagen
 
 void CheckCudaError(char sms[], int line);
-
+float GetTime(void);
 
 int loadImg(char* fileIN, char* fileOUT)
 {
@@ -97,17 +97,46 @@ static int eq_CPU(unsigned char *input_ptr){
 
 int main(int argc, char** argv)
 {
-    char input[] = "./IMG/IMG00.jpg";
+    unsigned int N;
+    unsigned int numBytes;
+    unsigned int nBlocks, nThreads;
+
+    cudaEvent_t E0, E1, E2, E3, E4, E5;
+    float TiempoTotal, TiempoKernel;
+    float TiempoHtD, TiempoDtH;
+    float t1, t2, TiempoSEQ;
+
+      
+    float *h_x, *h_y, *H_y;
+    float *d_x, *d_y;
+
+    if (argc!=2) {
+      printf("Command line: %s image_path \n", argv[0]);
+      exit(EXIT_FAILURE);
+    }
+
+    cudaEventCreate(&E0);
+    cudaEventCreate(&E1);
+    cudaEventCreate(&E2);
+    cudaEventCreate(&E3);
+    cudaEventCreate(&E4);
+    cudaEventCreate(&E5);
+
+    char *input = argv[1];
     char output[] = "out_seq.jpg";
     
     if (loadImg(input, output) == 0);
     else
         return (-1);
 
-    printf("Starting to process.. \n");
-        
-    eq_CPU(image);
-
+    printf("Starting to process seq.. \n");
+    t1=GetTime();
+    for (int t = 0; t<10; t++)
+      eq_CPU(image);
+    t2=GetTime();
+    TiempoSEQ = (t2 - t1) / 10.0;
+    cudaEventRecord(E0, 0);
+    cudaEventSynchronize(E0);
     string output_name;
     //Save the image
     printf("Saving output image..\n");
@@ -118,5 +147,73 @@ int main(int argc, char** argv)
 
     printf("Image saved!\n");
 
+    //Obtenir memoria
+    cudaEventRecord(E1, 0);
+    cudaEventSynchronize(E1);
+
+
+    //Copiar a device
+    cudaEventRecord(E2, 0);
+    cudaEventSynchronize(E2);
+
+
+    // Kernel
+
+    cudaEventRecord(E3, 0);
+    cudaEventSynchronize(E3);
+
+    // Copiar a device
+    cudaEventRecord(E4, 0);
+    cudaEventSynchronize(E4);
+
+  
+    //Alliberar memoria
+    cudaDeviceSynchronize();
+
+    cudaEventRecord(E5, 0);
+    cudaEventSynchronize(E5);
+
+    cudaEventElapsedTime(&TiempoTotal,  E1, E4);
+    cudaEventElapsedTime(&TiempoKernel, E2, E3);
+    cudaEventElapsedTime(&TiempoHtD, E1, E2);
+    cudaEventElapsedTime(&TiempoDtH, E3, E4);
+
+    printf("\n\n");
+    printf("nThreads: %d\n", nThreads);
+    printf("nBlocks: %d\n", nBlocks);
+    printf("Tiempo Global: %4.6f milseg\n", TiempoTotal);
+    printf("Tiempo Kernel: %4.6f milseg\n", TiempoKernel);
+    printf("Tiempo HtD: %4.6f milseg\n", TiempoHtD);
+    printf("Tiempo DtH: %4.6f milseg\n", TiempoDtH);
+    printf("Tiempo SEQ: %4.6f milseg\n", TiempoSEQ);
+
+    cudaEventDestroy(E0); 
+    cudaEventDestroy(E1); 
+    cudaEventDestroy(E2); 
+    cudaEventDestroy(E3); 
+    cudaEventDestroy(E4); 
+    cudaEventDestroy(E5);
+
+
+    // Test resultat 
+
     return 0;
+}
+
+void CheckCudaError(char sms[], int line) {
+  cudaError_t error;
+ 
+  error = cudaGetLastError();
+  if (error) {
+    printf("(ERROR) %s - %s in %s at line %d\n", sms, cudaGetErrorString(error), __FILE__, line);
+    exit(EXIT_FAILURE);
+  }
+}
+
+float GetTime(void)        {
+  struct timeval tim;
+  struct rusage ru;
+  getrusage(RUSAGE_SELF, &ru);
+  tim=ru.ru_utime;
+  return ((double)tim.tv_sec + (double)tim.tv_usec / 1000000.0)*1000.0;
 }
