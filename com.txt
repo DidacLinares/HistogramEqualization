@@ -1,0 +1,4 @@
+scp Hist-CPU.cu tga1019@boada.ac.upc.edu:./equal_hist
+
+
+scp tga1019@boada.ac.upc.edu:equal_hist/output_pixel_CPU.jpg .
