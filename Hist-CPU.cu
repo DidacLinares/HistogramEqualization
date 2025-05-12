@@ -44,6 +44,7 @@ int width, height, pixelWidth; //meta info de la imagen
 
 void CheckCudaError(char sms[], int line);
 float GetTime(void);
+bool testToYCbCr(unsigned char *ima, unsigned char *ori);
 
 int loadImg(char* fileIN, char* fileOUT)
 {
@@ -54,17 +55,6 @@ int loadImg(char* fileIN, char* fileOUT)
     return (-1);
   }
   printf("Image Read. Width : %d, Height : %d, nComp: %d\n",width,height,pixelWidth);
-
-  printf("Filtrando\n");
-  //SECUENCIAL BLANCO Y NEGRO:
-  for(int i=0;i<width*height*3;i=i+3){
-    image[i]=image[i];
-    image[i+1]=image[i+1];
-    image[i+2]=image[i+2];
-  }
-  printf("Escribiendo\n");
-  //ESCRITURA DE LA IMAGEN EN SECUENCIAL
-  stbi_write_png(fileOUT,width,height,pixelWidth,image,0);
   return(0);
 
 }
@@ -153,6 +143,8 @@ int main(int argc, char** argv)
     else
         return (-1);
 
+    unsigned char *originalImage = image;
+
     printf("Starting to process seq.. \n");
     t1=GetTime();
     for (int t = 0; t<10; t++)
@@ -188,7 +180,7 @@ int main(int argc, char** argv)
       // Obtener Memoria en el host
       ima = (unsigned char*) malloc(numBytes);  
     }
-    ima = image;
+    ima = originalImage;
     cudaEventRecord(E0, 0);
     cudaEventSynchronize(E0);
 
@@ -210,7 +202,7 @@ int main(int argc, char** argv)
 
 
     // Obtener resultado
-    cudaMemcpy(image, dZ, numBytes, cudaMemcpyDeviceToHost); 
+    cudaMemcpy(ima, dZ, numBytes, cudaMemcpyDeviceToHost); 
     CheckCudaError((char *) "Copiar Datos Device --> Host", __LINE__);
     
     //Alliberar memoria
@@ -242,7 +234,10 @@ int main(int argc, char** argv)
     cudaEventElapsedTime(&TiempoKernel, E2, E3);
     cudaEventElapsedTime(&TiempoHtD, E1, E2);
     cudaEventElapsedTime(&TiempoDtH, E3, E4);
-
+    if(!testToYCbCr(ima, originalImage)) {
+      printf("Image is not converted to YCbCr correctly\n");
+      exit(EXIT_FAILURE);
+    }
     printf("\n\n");
     printf("nThreads: %d\n", nThreads);
     printf("nBlocks: %d\n", nBlocks);
@@ -281,4 +276,43 @@ float GetTime(void)        {
   getrusage(RUSAGE_SELF, &ru);
   tim=ru.ru_utime;
   return ((double)tim.tv_sec + (double)tim.tv_usec / 1000000.0)*1000.0;
+}
+
+bool testToYCbCr(unsigned char *ima, unsigned char *ori) {
+  unsigned char *compare = ori;
+  
+  for (int i = 0; i< height*width*3; i+=3){
+        int r = compare[i+0];
+        int g = compare[i+1];
+        int b = compare[i+2];
+        
+        int Y = (int) (16 + 0.25679890625*r + 0.50412890625*g + 0.09790625*b);
+        int Cb = (int) (128 - 0.168736*r - 0.331264*g +0.5*b);
+        int Cr = (int) (128 + 0.5*r - 0.418688*g - 0.081312*b);
+        compare[i+0] = Y;
+        compare[i+1] = Cb;
+        compare[i+2] = Cr;
+
+    }
+    
+    //Save the image
+    /*
+    string output_name;
+    output_name = "output_pixel_tested.jpg";
+    const char* name1 = output_name.c_str();
+    stbi_write_png(name1 ,width,height,pixelWidth,ima,0);
+    //Save the image
+
+    output_name = "output_pixel_originalTest.jpg";
+    const char* name2 = output_name.c_str();
+    stbi_write_png(name2 ,width,height,pixelWidth,ori,0);
+    */
+
+    for (int i = 0; i< height*width*3; i+=3){
+        if(ima[i+0] != compare[i+0]) return false;
+        if(ima[i+1] != compare[i+1]) return false;
+        if(ima[i+2] != compare[i+2]) return false;
+    }
+    
+    return true;
 }
