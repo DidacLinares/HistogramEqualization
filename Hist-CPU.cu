@@ -29,12 +29,29 @@ __global__ void toYCbCr(int N, unsigned char *z) {
     z[ind+1] = Cb;
     z[ind+2] = Cr;
   }
-
-
-  
-
-  // Aqui va vuestro codigo
 }
+  __global__ void YtoRGB1X1(int N,unsigned char *input_ptr, int *histogram_equalized) {
+    int i = (blockIdx.x * blockDim.x + threadIdx.x) * 3;
+    if (i + 3< N) {
+          int value_before = input_ptr[i];
+          int value_after = histogram_equalized[value_before];
+  
+         input_ptr[i] = value_after;
+  
+          int y = input_ptr[i+0];
+          int cb = input_ptr[i+1];
+          int cr = input_ptr[i+2];
+  
+          int R = max(0, min(255, (int) (y + 1.402*(cr-128))));
+          int G = max(0, min(255, (int) (y - 0.344136*(cb-128) - 0.714136*(cr-128))));
+          int B = max(0, min(255, (int) (y + 1.772*(cb- 128))));
+  
+          input_ptr[i+0] = R;
+          input_ptr[i+1] = G;
+          input_ptr[i+2] = B;
+    }
+  }
+
 
 
 
@@ -60,7 +77,7 @@ int loadImg(char* fileIN, char* fileOUT)
 }
 
 //Histogram Equalization with CPU
-static int eq_CPU(unsigned char *input_ptr){
+static int eq_CPU(unsigned char *input_ptr,int * hist_seq){
 
     int histogram[256] = {0};
 
@@ -81,15 +98,14 @@ static int eq_CPU(unsigned char *input_ptr){
     }
 
     int sum = 0;
-    int histogram_equalized[256] = {0};
     for(int i = 0; i < 256; i++){
         sum += histogram[i];
-        histogram_equalized[i] = (int) (((((float)sum - histogram[0]))/(((float)width*height - 1)))*255);
+        hist_seq[i] = (int) (((((float)sum - histogram[0]))/(((float)width*height - 1)))*255);
 
     }
     for (int i = 0; i< height*width*3; i+=3){
         int value_before = input_ptr[i];
-        int value_after = histogram_equalized[value_before];
+        int value_after = hist_seq[value_before];
 
         input_ptr[i] = value_after;
 
@@ -143,12 +159,15 @@ int main(int argc, char** argv)
     else
         return (-1);
 
-    unsigned char *originalImage = image;
+    unsigned char *originalImage;
+    memcpy(originalImage,image,numBytes);
+    
+    int hist_seq[256] = {0};
 
     printf("Starting to process seq.. \n");
     t1=GetTime();
-    for (int t = 0; t<10; t++)
-      eq_CPU(image);
+    //for (int t = 0; t<10; t++)
+    eq_CPU(image,hist_seq);
     t2=GetTime();
     TiempoSEQ = (t2 - t1) / 10.0;
     
@@ -158,12 +177,11 @@ int main(int argc, char** argv)
     output_name = "output_pixel_CPU.jpg";
 
     const char* name2 = output_name.c_str();
-    stbi_write_png(name2 ,width,height,pixelWidth,image,0);
 
     printf("Image saved!\n");
 
     unsigned char *ima, *dZ;
-
+    int *hist,*d_hist;
     N = height*width;
     nThreads = THREADS;
     nBlocks = (N + nThreads - 1)/nThreads;  // Funciona bien en cualquier caso
@@ -175,10 +193,13 @@ int main(int argc, char** argv)
     if (PINNED) {
     // Obtiene Memoria [pinned] en el host
     cudaMallocHost((unsigned char**)&ima, numBytes);
+    cudaMallocHost((int**)&hist, 256*sizeof(int));
     }
     else {
       // Obtener Memoria en el host
-      ima = (unsigned char*) malloc(numBytes);  
+      ima = (unsigned char*) malloc(numBytes);
+      hist = (int*) malloc(256*sizeof(int));  
+  
     }
     ima = originalImage;
     cudaEventRecord(E0, 0);
@@ -186,9 +207,11 @@ int main(int argc, char** argv)
 
     //Obtenir memoria device
     cudaMalloc((float**)&dZ, numBytes); 
+    cudaMalloc((float**)&d_hist, 256*sizeof(int)); 
     CheckCudaError((char *) "Obtener Memoria en el device", __LINE__); 
     //Copiar a device
     cudaMemcpy(dZ, image, numBytes, cudaMemcpyHostToDevice);
+    cudaMemcpy(d_hist, hist_seq, 256*sizeof(int), cudaMemcpyHostToDevice);
     CheckCudaError((char *) "Copiar Datos Host --> Device", __LINE__);
     cudaEventRecord(E1, 0);
     cudaEventSynchronize(E1);
@@ -199,15 +222,17 @@ int main(int argc, char** argv)
     CheckCudaError((char *) "Invocar Kernel", __LINE__);
     cudaEventRecord(E2, 0);
     cudaEventSynchronize(E2);
-
-
-    // Obtener resultado
+    cudaDeviceSynchronize(); 
+    YtoRGB1X1<<<dimGrid, dimBlock>>>(N*3, dZ,d_hist);
+    cudaEventRecord(E3, 0);
+    cudaEventSynchronize(E3);
     cudaMemcpy(ima, dZ, numBytes, cudaMemcpyDeviceToHost); 
     CheckCudaError((char *) "Copiar Datos Device --> Host", __LINE__);
     
     //Alliberar memoria
-    cudaDeviceSynchronize();
+    cudaThreadSynchronize();
     cudaFree(dZ);
+    cudaFree(d_hist);
 
 
     
