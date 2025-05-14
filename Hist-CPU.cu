@@ -210,8 +210,7 @@ int main(int argc, char** argv)
     cudaFree(dZ);
 
 
-    printf("Saving output image2..\n");
-    stbi_write_png(name2 ,width,height,pixelWidth,image,0);
+    
 
     printf("Image saved!\n");
 
@@ -224,20 +223,24 @@ int main(int argc, char** argv)
     cudaEventRecord(E4, 0);
     cudaEventSynchronize(E4);
 
-  
+    
     
 
     cudaEventRecord(E5, 0);
     cudaEventSynchronize(E5);
 
     cudaEventElapsedTime(&TiempoTotal,  E1, E4);
-    cudaEventElapsedTime(&TiempoKernel, E2, E3);
-    cudaEventElapsedTime(&TiempoHtD, E1, E2);
+    cudaEventElapsedTime(&TiempoKernel, E1, E2);
+    cudaEventElapsedTime(&TiempoHtD, E0, E1);
     cudaEventElapsedTime(&TiempoDtH, E3, E4);
+    
+    printf("Saving output image2..\n");
+    stbi_write_png(name2 ,width,height,pixelWidth,image,0);
     if(!testToYCbCr(ima, originalImage)) {
       printf("Image is not converted to YCbCr correctly\n");
       exit(EXIT_FAILURE);
     }
+    
     printf("\n\n");
     printf("nThreads: %d\n", nThreads);
     printf("nBlocks: %d\n", nBlocks);
