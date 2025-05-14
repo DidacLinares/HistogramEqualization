@@ -29,6 +29,11 @@ __global__ void toYCbCr(int N, unsigned char *z) {
     z[ind+1] = Cb;
     z[ind+2] = Cr;
   }
+
+
+  
+
+  // Aqui va vuestro codigo
 }
   __global__ void YtoRGB1X1(int N,unsigned char *input_ptr, int *histogram_equalized) {
     int i = (blockIdx.x * blockDim.x + threadIdx.x) * 3;
@@ -51,8 +56,6 @@ __global__ void toYCbCr(int N, unsigned char *z) {
           input_ptr[i+2] = B;
     }
   }
-
-
 
 
 char *fileIN, *fileOUT;
@@ -98,6 +101,7 @@ static int eq_CPU(unsigned char *input_ptr,int * hist_seq){
     }
 
     int sum = 0;
+
     for(int i = 0; i < 256; i++){
         sum += histogram[i];
         hist_seq[i] = (int) (((((float)sum - histogram[0]))/(((float)width*height - 1)))*255);
@@ -135,10 +139,9 @@ int main(int argc, char** argv)
     float TiempoTotal, TiempoKernel;
     float TiempoHtD, TiempoDtH;
     float t1, t2, TiempoSEQ;
+    string output_name;
 
       
-    float *h_x, *h_y, *H_y;
-    float *d_x, *d_y;
 
     if (argc!=2) {
       printf("Command line: %s image_path \n", argv[0]);
@@ -158,25 +161,31 @@ int main(int argc, char** argv)
     if (loadImg(input, output) == 0);
     else
         return (-1);
+    output_name = "output_pixel_CPU_test.jpg";
 
-    unsigned char *originalImage;
-    memcpy(originalImage,image,numBytes);
-    
+    const char* name1 = output_name.c_str();
+
+    unsigned char *originalImage = image;
+
+
     int hist_seq[256] = {0};
-
     printf("Starting to process seq.. \n");
     t1=GetTime();
-    //for (int t = 0; t<10; t++)
-    eq_CPU(image,hist_seq);
+    for (int t = 0; t<10; t++)
+      eq_CPU(image, hist_seq);
     t2=GetTime();
     TiempoSEQ = (t2 - t1) / 10.0;
     
-    string output_name;
+    
     //Save the image
     printf("Saving output image..\n");
     output_name = "output_pixel_CPU.jpg";
 
     const char* name2 = output_name.c_str();
+    //stbi_write_png(name2 ,width,height,pixelWidth,image,0);
+
+
+    
 
     printf("Image saved!\n");
 
@@ -185,7 +194,7 @@ int main(int argc, char** argv)
     N = height*width;
     nThreads = THREADS;
     nBlocks = (N + nThreads - 1)/nThreads;  // Funciona bien en cualquier caso
-    numBytes = N * sizeof(float);
+    numBytes = N * 3*sizeof(unsigned char);
     dim3 dimGrid(nBlocks, 1, 1);
     dim3 dimBlock(nThreads, 1, 1);
 
@@ -197,11 +206,12 @@ int main(int argc, char** argv)
     }
     else {
       // Obtener Memoria en el host
-      ima = (unsigned char*) malloc(numBytes);
-      hist = (int*) malloc(256*sizeof(int));  
-  
+      ima = (unsigned char*) malloc(numBytes);  
+      hist = (int*) malloc(256*sizeof(int));
     }
     ima = originalImage;
+    
+
     cudaEventRecord(E0, 0);
     cudaEventSynchronize(E0);
 
@@ -226,18 +236,18 @@ int main(int argc, char** argv)
     YtoRGB1X1<<<dimGrid, dimBlock>>>(N*3, dZ,d_hist);
     cudaEventRecord(E3, 0);
     cudaEventSynchronize(E3);
+
+    // Obtener resultado
     cudaMemcpy(ima, dZ, numBytes, cudaMemcpyDeviceToHost); 
     CheckCudaError((char *) "Copiar Datos Device --> Host", __LINE__);
     
     //Alliberar memoria
-    cudaThreadSynchronize();
+    cudaDeviceSynchronize();
     cudaFree(dZ);
     cudaFree(d_hist);
 
 
     
-
-    printf("Image saved!\n");
 
 
 
@@ -260,7 +270,7 @@ int main(int argc, char** argv)
     cudaEventElapsedTime(&TiempoDtH, E3, E4);
     
     printf("Saving output image2..\n");
-    stbi_write_png(name2 ,width,height,pixelWidth,image,0);
+    stbi_write_png(name2 ,width,height,pixelWidth,ima,0);
     if(!testToYCbCr(ima, originalImage)) {
       printf("Image is not converted to YCbCr correctly\n");
       exit(EXIT_FAILURE);
