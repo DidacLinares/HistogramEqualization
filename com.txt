@@ -1,4 +1,7 @@
 scp Hist-CPU.cu tga1019@boada.ac.upc.edu:./equal_hist
 
 
-scp tga1019@boada.ac.upc.edu:equal_hist/output_pixel_CPU.jpg .
+scp tga1019@boada.ac.upc.edu:equal_hist/imatge_kernel.jpg .
+
+
+https://wwwstaff.ari.uni-heidelberg.de/spurzem/lehre/WS21/cuda/cuda-histograms.pdf
