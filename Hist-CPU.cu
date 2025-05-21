@@ -182,7 +182,7 @@ int main(int argc, char** argv)
     output_name = "output_pixel_CPU.jpg";
 
     const char* name2 = output_name.c_str();
-    //stbi_write_png(name2 ,width,height,pixelWidth,image,0);
+    stbi_write_png(name2 ,width,height,pixelWidth,image,0);
 
 
     
@@ -210,6 +210,8 @@ int main(int argc, char** argv)
       hist = (int*) malloc(256*sizeof(int));
     }
     ima = originalImage;
+    stbi_write_png(name2 ,width,height,pixelWidth,ima,0);
+    printf("ori: %p, Mod: %p" , originalImage, image);
     
 
     cudaEventRecord(E0, 0);
@@ -270,7 +272,7 @@ int main(int argc, char** argv)
     cudaEventElapsedTime(&TiempoDtH, E3, E4);
     
     printf("Saving output image2..\n");
-    stbi_write_png(name2 ,width,height,pixelWidth,ima,0);
+    //stbi_write_png(name2 ,width,height,pixelWidth,ima,0);
     if(!testToYCbCr(ima, originalImage)) {
       printf("Image is not converted to YCbCr correctly\n");
       exit(EXIT_FAILURE);
