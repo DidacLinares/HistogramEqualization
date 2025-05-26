@@ -112,6 +112,40 @@ __global__ void YtoRGBcol(int Nfil, int Ncol, unsigned char *input_ptr, int *his
     }
 }
 
+__global__ void YtoRGBBlock(int Nfil, int Ncol, unsigned char *input_ptr, int *histogram_equalized) {
+    int i = blockIdx.y * blockDim.y + threadIdx.y;
+    int j = blockIdx.x * blockDim.x + threadIdx.x;
+
+    int tx = threadIdx.x;
+    int ty = threadIdx.y;
+
+    __shared__ unsigned char tile_Y[16][16];
+    __shared__ unsigned char tile_Cb[16][16];
+    __shared__ unsigned char tile_Cr[16][16];
+
+    if (i < Nfil && j < Ncol) {
+        int ind = (i * Ncol + j) * 3;
+
+        tile_Y[ty][tx]  = input_ptr[ind + 0];
+        tile_Cb[ty][tx] = input_ptr[ind + 1];
+        tile_Cr[ty][tx] = input_ptr[ind + 2];
+
+        __syncthreads();
+
+        unsigned char Y_eq = histogram_equalized[tile_Y[ty][tx]];
+        int Cb = tile_Cb[ty][tx];
+        int Cr = tile_Cr[ty][tx];
+
+        int R = max(0, min(255, (int)(Y_eq + 1.402 * (Cr - 128))));
+        int G = max(0, min(255, (int)(Y_eq - 0.344136 * (Cb - 128) - 0.714136 * (Cr - 128))));
+        int B = max(0, min(255, (int)(Y_eq + 1.772 * (Cb - 128))));
+
+        input_ptr[ind + 0] = R;
+        input_ptr[ind + 1] = G;
+        input_ptr[ind + 2] = B;
+    }
+}
+
 
 __global__ void histo_kernel(int N, unsigned char *input_ptr,  int *histogram_equalized ) {
   __shared__ unsigned int temp[256];
@@ -317,8 +351,7 @@ int main(int argc, char** argv)
 
     histo_kernel<<<dimGrid2, dimBlock2>>>(N, dZ, d_hist);
     
-    cudaEventRecord(E3, 0);
-    cudaEventSynchronize(E3);
+
     cudaDeviceSynchronize();
     CheckCudaError((char *) "invocar Histo Kernel", __LINE__);
 
@@ -326,7 +359,6 @@ int main(int argc, char** argv)
     cudaDeviceSynchronize(); 
 
     CheckCudaError((char *) "Copiar Datos Device --> Host", __LINE__);
-    
 
     int sum = 0;
 
@@ -336,10 +368,15 @@ int main(int argc, char** argv)
 
     }
 
-    cudaMemcpy(d_hist, hist, 256*sizeof(int), cudaMemcpyHostToDevice); 
+    cudaMemcpy(d_hist, hist, 256*sizeof(int), cudaMemcpyHostToDevice);
+    cudaEventRecord(E3, 0);
+    cudaEventSynchronize(E3);
     cudaDeviceSynchronize(); 
     CheckCudaError((char *) "Copiar Datos Host ---> Device", __LINE__);
-    YtoRGB1X1<<<dimGrid, dimBlock>>>(N, dZ,d_hist);
+    //YtoRGB1X1<<<dimGrid, dimBlock>>>(N, dZ,d_hist);
+    dim3 blockSizeB(16, 16);
+    dim3 gridSizeB((width + 15) / 16, (height + 15) / 16);
+    YtoRGB_shared<<<gridSizeB, blockSizeB>>>(height, width, dZ, d_hist);
     CheckCudaError((char *) "invocar Kernel YtoRGB", __LINE__);
     /*int nThreadsf = 16 * 16;
     int nBlocksf = (height + nThreadsf - 1)/nThreadsf;  // Funciona bien en cualquier caso
