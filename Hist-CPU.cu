@@ -112,7 +112,7 @@ __global__ void YtoRGBcol(int Nfil, int Ncol, unsigned char *input_ptr, int *his
     }
 }
 
-__global__ void YtoRGBBlock(int Nfil, int Ncol, unsigned char *input_ptr, int *histogram_equalized) {
+__global__ void YtoRGBBlock_shared(int Nfil, int Ncol, unsigned char *input_ptr, int *histogram_equalized) {
     int i = blockIdx.y * blockDim.y + threadIdx.y;
     int j = blockIdx.x * blockDim.x + threadIdx.x;
 
@@ -145,6 +145,30 @@ __global__ void YtoRGBBlock(int Nfil, int Ncol, unsigned char *input_ptr, int *h
         input_ptr[ind + 2] = B;
     }
 }
+
+__global__ void YtoRGBBlock_noShared(int Nfil, int Ncol, unsigned char *input_ptr, int *histogram_equalized) {
+    int i = blockIdx.y * blockDim.y + threadIdx.y; 
+    int j = blockIdx.x * blockDim.x + threadIdx.x;
+
+    if (i < Nfil && j < Ncol) {
+        int ind = (i * Ncol + j) * 3;
+
+        unsigned char Y  = input_ptr[ind + 0];
+        unsigned char Cb = input_ptr[ind + 1];
+        unsigned char Cr = input_ptr[ind + 2];
+
+        unsigned char Y_eq = histogram_equalized[Y];
+
+        int R = max(0, min(255, (int)(Y_eq + 1.402 * (Cr - 128))));
+        int G = max(0, min(255, (int)(Y_eq - 0.344136 * (Cb - 128) - 0.714136 * (Cr - 128))));
+        int B = max(0, min(255, (int)(Y_eq + 1.772 * (Cb - 128))));
+
+        input_ptr[ind + 0] = R;
+        input_ptr[ind + 1] = G;
+        input_ptr[ind + 2] = B;
+    }
+}
+
 
 
 __global__ void histo_kernel(int N, unsigned char *input_ptr,  int *histogram_equalized ) {
