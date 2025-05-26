@@ -47,7 +47,7 @@ __global__ void toYCbCr(int N, unsigned char *z) {
           int y = input_ptr[i+0];
           int cb = input_ptr[i+1];
           int cr = input_ptr[i+2];
-  
+
           int R = max(0, min(255, (int) (y + 1.402*(cr-128))));
           int G = max(0, min(255, (int) (y - 0.344136*(cb-128) - 0.714136*(cr-128))));
           int B = max(0, min(255, (int) (y + 1.772*(cb- 128))));
@@ -213,9 +213,7 @@ int loadImg(char* fileIN, char* fileOUT)
 }
 
 //Histogram Equalization with CPU
-static int eq_CPU(unsigned char *input_ptr,int * hist_seq){
-
-    int histogram[256] = {0};
+static int eq_CPU_RBGtoY(unsigned char *input_ptr){
 
     for (int i = 0; i< height*width*3; i+=3){
         int r = input_ptr[i+0];
@@ -228,20 +226,34 @@ static int eq_CPU(unsigned char *input_ptr,int * hist_seq){
         input_ptr[i+0] = Y;
         input_ptr[i+1] = Cb;
         input_ptr[i+2] = Cr;
-
-        histogram[Y] += 1;
     }
+    return 0;
+}
+
+static int eq_CPU_Histo(unsigned char *input_ptr,int* histogram){
+
+    for (int i = 0; i< height*width*3; i+=3){
+        histogram[input_ptr[i+0]] += 1;
+    }
+    return 0;
+}
+
+static int eq_CPU_Histo_Equalization(unsigned char *input_ptr,int* histogram,int* histogram_equalized){
 
     int sum = 0;
-
     for(int i = 0; i < 256; i++){
         sum += histogram[i];
-        hist_seq[i] = (int) (((((float)sum - histogram[0]))/(((float)width*height - 1)))*255);
-
+        histogram_equalized[i] = (int) (((((float)sum - histogram[0]))/(((float)width*height - 1)))*255);
     }
+
+    return 0;
+}
+
+static int eq_CPU_YtoRGB(unsigned char *input_ptr,int * histogram_equalized){
+
     for (int i = 0; i< height*width*3; i+=3){
         int value_before = input_ptr[i];
-        int value_after = hist_seq[value_before];
+        int value_after = histogram_equalized[value_before];
 
         input_ptr[i] = value_after;
 
@@ -267,10 +279,11 @@ int main(int argc, char** argv)
     unsigned int numBytes;
     unsigned int nBlocks, nThreads;
 
-    cudaEvent_t E0, E1, E2, E3, E4, E5;
+    cudaEvent_t E0, E1, E2, E3, E4, E5, E6, E7, E8, E9, E10, E11;
     float TiempoTotal, TiempoKernel;
     float TiempoHtD, TiempoDtH;
-    float t1, t2, TiempoSEQ;
+    float t1, t2, t3, t4, t5, TiempoSEQ, TiempoSEQ_RGBtoY, TiempoSEQ_YtoRGB,
+    TiempoSEQ_Histo, TiempoSEQ_HistoEqualization;
     string output_name;
 
       
@@ -286,7 +299,12 @@ int main(int argc, char** argv)
     cudaEventCreate(&E3);
     cudaEventCreate(&E4);
     cudaEventCreate(&E5);
-
+    cudaEventCreate(&E6);
+    cudaEventCreate(&E7);
+    cudaEventCreate(&E8);
+    cudaEventCreate(&E9);
+    cudaEventCreate(&E10);
+    cudaEventCreate(&E11);
     char *input = argv[1];
     char output[] = "out_seq.jpg";
     
@@ -301,24 +319,31 @@ int main(int argc, char** argv)
     unsigned char *originalImage = (unsigned char*)malloc(numBytes);
     memcpy(originalImage,image,numBytes);
 
-    int hist_seq[256] = {0};
     printf("Starting to process seq.. \n");
     t1=GetTime();
-    //for (int t = 0; t<10; t++)
-      eq_CPU(image, hist_seq);
+    eq_CPU_RBGtoY(image);
     t2=GetTime();
-    TiempoSEQ = (t2 - t1) / 10.0;
-    
+    int histogram[256] = {0};
+    eq_CPU_Histo(image,histogram);
+    t3=GetTime();
+    int histogram_equalized[256] = {0};
+    eq_CPU_Histo_Equalization(image,histogram,histogram_equalized);
+    t4=GetTime();
+    eq_CPU_YtoRGB(image,histogram_equalized);
+    t5=GetTime();
+
+    TiempoSEQ = (t5 - t1);
+    TiempoSEQ_RGBtoY = (t2-t1);
+    TiempoSEQ_Histo = (t3-t2);
+    TiempoSEQ_HistoEqualization = (t4-t3);
+    TiempoSEQ_YtoRGB = (t5-t4);
     
     //Save the image
     printf("Saving output image..\n");
     output_name = "output_pixel_CPU.jpg";
 
     const char* name2 = output_name.c_str();
-    //stbi_write_png(name2 ,width,height,pixelWidth,image,0);
-
-
-    
+    stbi_write_png(name2 ,width,height,pixelWidth,image,0);
 
     printf("Image saved!\n");
 
@@ -374,16 +399,17 @@ int main(int argc, char** argv)
     dim3 dimBlock2(nThreads2, 1, 1);
 
     histo_kernel<<<dimGrid2, dimBlock2>>>(N, dZ, d_hist);
-    
 
     cudaDeviceSynchronize();
     CheckCudaError((char *) "invocar Histo Kernel", __LINE__);
-
+    cudaEventRecord(E3, 0);
+    cudaEventSynchronize(E3);
     cudaMemcpy(hist, d_hist, 256*sizeof(int), cudaMemcpyDeviceToHost); 
     cudaDeviceSynchronize(); 
 
     CheckCudaError((char *) "Copiar Datos Device --> Host", __LINE__);
-
+    cudaEventRecord(E4, 0);
+    cudaEventSynchronize(E4);
     int sum = 0;
 
     for(int i = 0; i < 256; i++){
@@ -391,16 +417,18 @@ int main(int argc, char** argv)
         hist[i] = (int) (((((float)sum - hist[0]))/(((float)width*height - 1)))*255);
 
     }
-
+    cudaEventRecord(E5, 0);
+    cudaEventSynchronize(E5);
     cudaMemcpy(d_hist, hist, 256*sizeof(int), cudaMemcpyHostToDevice);
-    cudaEventRecord(E3, 0);
-    cudaEventSynchronize(E3);
+
     cudaDeviceSynchronize(); 
     CheckCudaError((char *) "Copiar Datos Host ---> Device", __LINE__);
-    //YtoRGB1X1<<<dimGrid, dimBlock>>>(N, dZ,d_hist);
-    dim3 blockSizeB(16, 16);
-    dim3 gridSizeB((width + 15) / 16, (height + 15) / 16);
-    YtoRGB_shared<<<gridSizeB, blockSizeB>>>(height, width, dZ, d_hist);
+    cudaEventRecord(E6, 0);
+    cudaEventSynchronize(E6);
+    YtoRGB1X1<<<dimGrid, dimBlock>>>(N, dZ,d_hist);
+    //dim3 blockSizeB(16, 16);
+    //dim3 gridSizeB((width + 15) / 16, (height + 15) / 16);
+    //YtoRGB_shared<<<gridSizeB, blockSizeB>>>(height, width, dZ, d_hist);
     CheckCudaError((char *) "invocar Kernel YtoRGB", __LINE__);
     /*int nThreadsf = 16 * 16;
     int nBlocksf = (height + nThreadsf - 1)/nThreadsf;  // Funciona bien en cualquier caso
@@ -417,41 +445,31 @@ int main(int argc, char** argv)
     dim3 dimBlockC(nThreadsc, 1, 1);
     YtoRGBcol<<<dimGridC, dimBlockC>>>(height,width, dZ,d_hist);*/
 
-    cudaEventRecord(E4, 0);
-    cudaEventSynchronize(E4);
 
     // Obtener resultado
+    cudaEventRecord(E7, 0);
+    cudaEventSynchronize(E7);
     cudaMemcpy(ima, dZ, numBytes, cudaMemcpyDeviceToHost); 
     CheckCudaError((char *) "Copiar Datos Device --> Host", __LINE__);
     
     //Alliberar memoria
     cudaDeviceSynchronize();
+    cudaEventRecord(E8, 0);
+    cudaEventSynchronize(E8);
     cudaFree(dZ);
     cudaFree(d_hist);
-
-
-    
-
-
-
-    cudaEventRecord(E3, 0);
-    cudaEventSynchronize(E3);
-
-
-    cudaEventRecord(E4, 0);
-    cudaEventSynchronize(E4);
-
-    
-    
-
-    cudaEventRecord(E5, 0);
-    cudaEventSynchronize(E5);
-    float TiempoKernelRBGtoY, TiempoKernelYtoRGB;
-    cudaEventElapsedTime(&TiempoTotal,  E1, E4);
+ 
+    float TiempoKernelRBGtoY, TiempoKernelYtoRGB, TiempoHistoKernel, 
+    TiempoHistoToCPU, TiempoCalculoCPU,TiempoHistoToGPU;
+    cudaEventElapsedTime(&TiempoTotal,  E0, E8);
     cudaEventElapsedTime(&TiempoKernelRBGtoY, E1, E2);
-    cudaEventElapsedTime(&TiempoKernelYtoRGB, E2, E3);
+    cudaEventElapsedTime(&TiempoHistoKernel, E2, E3);
+    cudaEventElapsedTime(&TiempoHistoToCPU, E3, E4);
+    cudaEventElapsedTime(&TiempoCalculoCPU, E4, E5);
+    cudaEventElapsedTime(&TiempoHistoToGPU, E5, E6);
+    cudaEventElapsedTime(&TiempoKernelYtoRGB, E6, E7);
     cudaEventElapsedTime(&TiempoHtD, E0, E1);
-    cudaEventElapsedTime(&TiempoDtH, E3, E4);
+    cudaEventElapsedTime(&TiempoDtH, E7, E8);
     
     printf("Saving output image2..\n");
     stbi_write_png("imatge_kernel.jpg" ,width,height,pixelWidth,ima,0);
@@ -468,10 +486,18 @@ int main(int argc, char** argv)
     printf("nBlocks: %d\n", nBlocks);
     printf("Tiempo Global: %4.6f milseg\n", TiempoTotal);
     printf("Tiempo Kernel RGBtoY: %4.6f milseg\n", TiempoKernelRBGtoY);
+    printf("Tiempo Kernel Histo: %4.6f milseg\n", TiempoHistoKernel);
+    printf("Tiempo Histo to CPU: %4.6f milseg\n", TiempoHistoToCPU);
+    printf("Tiempo calculo CPU Histo: %4.6f milseg\n", TiempoCalculoCPU);
+    printf("Tiempo Histo to GPU: %4.6f milseg\n", TiempoHistoToGPU);
     printf("Tiempo Kernel YtoRGB: %4.6f milseg\n", TiempoKernelYtoRGB);
     printf("Tiempo HtD: %4.6f milseg\n", TiempoHtD);
     printf("Tiempo DtH: %4.6f milseg\n", TiempoDtH);
-    printf("Tiempo SEQ: %4.6f milseg\n", TiempoSEQ);
+    printf("Tiempo SEQ RGBtoY: %4.6f milseg\n", TiempoSEQ_RGBtoY);
+    printf("Tiempo SEQ Histo: %4.6f milseg\n", TiempoSEQ_Histo);
+    printf("Tiempo SEQ HistoEqualization: %4.6f milseg\n", TiempoSEQ_HistoEqualization);
+    printf("Tiempo SEQ YtoRGB: %4.6f milseg\n", TiempoSEQ_YtoRGB);
+    printf("Tiempo SEQ total: %4.6f milseg\n", TiempoSEQ);
 
     cudaEventDestroy(E0); 
     cudaEventDestroy(E1); 
@@ -479,7 +505,12 @@ int main(int argc, char** argv)
     cudaEventDestroy(E3); 
     cudaEventDestroy(E4); 
     cudaEventDestroy(E5);
-
+    cudaEventDestroy(E6); 
+    cudaEventDestroy(E7); 
+    cudaEventDestroy(E8); 
+    cudaEventDestroy(E9); 
+    cudaEventDestroy(E10); 
+    cudaEventDestroy(E11);
 
     // Test resultat 
 
@@ -548,7 +579,7 @@ bool testToYCbCr(unsigned char *ima, unsigned char *ori) {
         int y = compare[i+0];
         int cb = compare[i+1];
         int cr = compare[i+2];
-
+          
         int R = max(0, min(255, (int) (y + 1.402*(cr-128))));
         int G = max(0, min(255, (int) (y - 0.344136*(cb-128) - 0.714136*(cr-128))));
         int B = max(0, min(255, (int) (y + 1.772*(cb- 128))));
