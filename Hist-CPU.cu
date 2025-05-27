@@ -35,6 +35,45 @@ __global__ void toYCbCr(int N, unsigned char *z) {
   
   }
 }
+
+__global__ void toYCbCrFil(int Nfil, int Ncol, unsigned char *z) {
+  int i = blockIdx.y * blockDim.y + threadIdx.y;
+  int ind = i*3*Ncol;
+  if (i < Nfil) {
+      for (int j=0; j<Ncol; j++, ind += 3) {
+      int r = (int) z[ind+0];
+      int g = (int) z[ind+1];
+      int b = (int) z[ind+2];
+      
+      int Y = (int) (16000000 + 256799*r + 504129*g + 97906*b) / 1000000;
+      int Cb = (int) (128000000  - 168736*r - 331264*g +500000*b) / 1000000;
+      int Cr = (int) (128000000 + 500000*r - 418688*g - 81312*b) / 1000000; 
+
+      z[ind+0] = Y;
+      z[ind+1] = Cb;
+      z[ind+2] = Cr;
+    }
+  }
+}
+__global__ void toYCbCrCol(int Nfil, int Ncol, unsigned char *z) {
+  int j = blockIdx.x * blockDim.x + threadIdx.x;
+  int ind = j*3;
+  if (j < Ncol) {
+    for (int i=0; i<Nfil; i++, ind += 3*Ncol) {
+      int r = (int) z[ind+0];
+      int g = (int) z[ind+1];
+      int b = (int) z[ind+2];
+      
+      int Y = (int) (16000000 + 256799*r + 504129*g + 97906*b) / 1000000;
+      int Cb = (int) (128000000  - 168736*r - 331264*g +500000*b) / 1000000;
+      int Cr = (int) (128000000 + 500000*r - 418688*g - 81312*b) / 1000000; 
+
+      z[ind+0] = Y;
+      z[ind+1] = Cb;
+      z[ind+2] = Cr;
+    }
+  }
+}
   __global__ void YtoRGB1X1(int N,unsigned char *input_ptr, int *histogram_equalized) {
       int ind = blockIdx.x * blockDim.x + threadIdx.x;
       int i = ind*3;
@@ -268,8 +307,7 @@ int main(int argc, char** argv)
     int *hist,*d_hist;
     nThreads = THREADS;
     nBlocks = (N + nThreads - 1)/nThreads;  // Funciona bien en cualquier caso
-    dim3 dimGrid(nBlocks, 1, 1);
-    dim3 dimBlock(nThreads, 1, 1);
+    
 
     //Obtenir memoria host
     if (PINNED) {
@@ -301,14 +339,41 @@ int main(int argc, char** argv)
     CheckCudaError((char *) "Copiar Datos Host --> Device", __LINE__);
     cudaEventRecord(E1, 0);
     cudaEventSynchronize(E1);
-
-
+    
+    dim3 dimGrid(nBlocks, 1, 1);
+    dim3 dimBlock(nThreads, 1, 1);
+    /*
     //kernel
     toYCbCr<<<dimGrid, dimBlock>>>(N, dZ);
     cudaDeviceSynchronize();
     CheckCudaError((char *) "Invocar Kernel", __LINE__);
     cudaEventRecord(E2, 0);
     cudaEventSynchronize(E2);
+
+    
+    int nThreadsCol = 16 * 16;
+    int nBlocksCol = (width + nThreadsCol - 1)/nThreadsCol;  // Funciona bien en cualquier caso
+    dim3 dimGridCol(nBlocksCol, 1, 1);
+    dim3 dimBlockCol(nThreadsCol, 1, 1);
+    //kernel
+    toYCbCrFil<<<dimGridCol, dimBlockCol>>>(height, width, dZ);
+    cudaDeviceSynchronize();
+    CheckCudaError((char *) "Invocar Kernel", __LINE__);
+    cudaEventRecord(E2, 0);
+    cudaEventSynchronize(E2);
+    */
+    int nThreadsFil = 16 * 16;
+    int nBlocksFil = (height + nThreadsFil - 1)/nThreadsFil;  // Funciona bien en cualquier caso
+    dim3 dimGridFil(1, nBlocksFil, 1);
+    dim3 dimBlockFil(1, nThreadsFil, 1);
+    //kernel
+    toYCbCrFil<<<dimGridFil, dimBlockFil>>>(height, width, dZ);
+    cudaDeviceSynchronize();
+    CheckCudaError((char *) "Invocar Kernel", __LINE__);
+    cudaEventRecord(E2, 0);
+    cudaEventSynchronize(E2);
+    
+    
 
     int nThreads2 = 256;
     int nBlocks2 = (N + nThreads2 - 1)/nThreads2;  // Funciona bien en cualquier caso
