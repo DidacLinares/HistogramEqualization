@@ -17,6 +17,69 @@ using namespace std;
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include "stb_image_write.h"
 
+__global__ void toYCbCrCol_Shared(int Nfil, int Ncol, unsigned char *z) {
+    int i = blockIdx.y * blockDim.y + threadIdx.y;
+    int j = blockIdx.x * blockDim.x + threadIdx.x;
+
+    int tx = threadIdx.x;
+    int ty = threadIdx.y;
+
+    __shared__ unsigned char tile_Y[16][16];
+    __shared__ unsigned char tile_Cb[16][16];
+    __shared__ unsigned char tile_Cr[16][16];
+
+
+    if (i < Nfil && j < Ncol) {
+        int ind = (i * Ncol + j) * 3;
+        tile_R[ty][tx]  = input_ptr[ind + 0];
+        tile_G[ty][tx] = input_ptr[ind + 1];
+        tile_B[ty][tx] = input_ptr[ind + 2];
+
+        __syncthreads();
+
+
+      int r = tile_R[ty][tx];
+      int g = tile_G[ty][tx];
+      int b = tile_B[ty][tx];
+      
+      int Y = (int) (16000000 + 256799*r + 504129*g + 97906*b) / 1000000;
+      int Cb = (int) (128000000  - 168736*r - 331264*g +500000*b) / 1000000;
+      int Cr = (int) (128000000 + 500000*r - 418688*g - 81312*b) / 1000000; 
+
+      z[ind+0] = Y;
+      z[ind+1] = Cb;
+      z[ind+2] = Cr;
+    }
+  }
+}
+
+__global__ void toYCbCrCol_noShared(int Nfil, int Ncol, unsigned char *z) {
+    int i = blockIdx.y * blockDim.y + threadIdx.y;
+    int j = blockIdx.x * blockDim.x + threadIdx.x;
+
+    int tx = threadIdx.x;
+    int ty = threadIdx.y;
+
+
+
+    if (i < Nfil && j < Ncol) {
+      int ind = (i * Ncol + j) * 3;
+
+      int r = (int) z[ind+0];
+      int g = (int) z[ind+1];
+      int b = (int) z[ind+2];
+      
+      int Y = (int) (16000000 + 256799*r + 504129*g + 97906*b) / 1000000;
+      int Cb = (int) (128000000  - 168736*r - 331264*g +500000*b) / 1000000;
+      int Cr = (int) (128000000 + 500000*r - 418688*g - 81312*b) / 1000000; 
+
+      z[ind+0] = Y;
+      z[ind+1] = Cb;
+      z[ind+2] = Cr;
+    }
+  }
+}
+
 
 __global__ void YtoRGBBlock_shared(int Nfil, int Ncol, unsigned char *input_ptr, int *histogram_equalized) {
     int i = blockIdx.y * blockDim.y + threadIdx.y;
