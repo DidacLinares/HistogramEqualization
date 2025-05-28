@@ -8,13 +8,41 @@ LD_FLAGS    = -Wno-deprecated-gpu-targets -lcudart -Xlinker -rpath,$(CUDA_HOME)/
 EXE	        = Hist-CPU.exe
 OBJ	        = Hist-CPU.o
 
-default: $(EXE)
+EXEF        = Hist-CPU-F.exe
+OBJF        = Hist-CPU-F.o
+
+EXEC        = Hist-CPU-C.exe
+OBJC        = Hist-CPU-C.o
+
+EXEE        = Hist-CPU-E.exe
+OBJE        = Hist-CPU-E.o
+
+default: $(EXE) $(EXEF) $(EXEC) $(EXEE)
 
 Hist-CPU.o: Hist-CPU.cu
 	$(NVCC) -c -o $@ Hist-CPU.cu $(NVCC_FLAGS) -I/Soft/stb/20200430
 
+Hist-CPU-F.o: Hist-CPU-F.cu
+	$(NVCC) -c -o $@ Hist-CPU-F.cu $(NVCC_FLAGS) -I/Soft/stb/20200430
+
+Hist-CPU-C.o: Hist-CPU-C.cu
+	$(NVCC) -c -o $@ Hist-CPU-C.cu $(NVCC_FLAGS) -I/Soft/stb/20200430
+
+Hist-CPU-E.o: Hist-CPU-E.cu
+	$(NVCC) -c -o $@ Hist-CPU-E.cu $(NVCC_FLAGS) -I/Soft/stb/20200430
+
+
 $(EXE): $(OBJ)
 	$(NVCC) $(OBJ) -o $(EXE) $(LD_FLAGS)
 
+$(EXEF): $(OBJF)
+	$(NVCC) $(OBJF) -o $(EXEF) $(LD_FLAGS)
+
+$(EXEC): $(OBJC)
+	$(NVCC) $(OBJC) -o $(EXEC) $(LD_FLAGS)
+
+$(EXEE): $(OBJE)
+	$(NVCC) $(OBJE) -o $(EXEE) $(LD_FLAGS)
+
 clean:
-	rm -rf *.o $(EXE)
+	rm -rf *.o *.exe
