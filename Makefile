@@ -19,6 +19,12 @@ OBJE        = Hist-CPU-E.o
 
 default: $(EXE) $(EXEF) $(EXEC) $(EXEE)
 
+files: $(EXEF)
+
+columnes: $(EXEC)
+
+elements: $(EXEE)
+
 Hist-CPU.o: Hist-CPU.cu
 	$(NVCC) -c -o $@ Hist-CPU.cu $(NVCC_FLAGS) -I/Soft/stb/20200430
 
@@ -45,4 +51,4 @@ $(EXEE): $(OBJE)
 	$(NVCC) $(OBJE) -o $(EXEE) $(LD_FLAGS)
 
 clean:
-	rm -rf *.o *.exe
+	rm -rf *.o *.exe *.jpg
