@@ -37,9 +37,9 @@ __global__ void toYCbCr(int N, unsigned char *z) {
 }
 
   __global__ void YtoRGB1X1(int N,unsigned char *input_ptr, int *histogram_equalized) {
-      int ind = blockIdx.x * blockDim.x + threadIdx.x;
-      int i = ind*3;
-      if (ind< N) {
+      int i = blockIdx.x * blockDim.x + threadIdx.x;
+      int ind = i*3;
+      if (i< N) {
           int value_before = input_ptr[ind];
           int value_after = histogram_equalized[value_before];
   
