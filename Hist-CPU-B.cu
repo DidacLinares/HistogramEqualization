@@ -17,7 +17,7 @@ using namespace std;
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include "stb_image_write.h"
 
-__global__ void toYCbCrCol_Shared(int Nfil, int Ncol, unsigned char *z) {
+__global__ void toYCbCrBlock_Shared(int Nfil, int Ncol, unsigned char *z) {
     int i = blockIdx.y * blockDim.y + threadIdx.y;
     int j = blockIdx.x * blockDim.x + threadIdx.x;
 
@@ -51,9 +51,8 @@ __global__ void toYCbCrCol_Shared(int Nfil, int Ncol, unsigned char *z) {
       z[ind+2] = Cr;
     }
   }
-}
 
-__global__ void toYCbCrCol_noShared(int Nfil, int Ncol, unsigned char *z) {
+__global__ void toYCbCrBlock_noShared(int Nfil, int Ncol, unsigned char *z) {
     int i = blockIdx.y * blockDim.y + threadIdx.y;
     int j = blockIdx.x * blockDim.x + threadIdx.x;
 
@@ -78,7 +77,7 @@ __global__ void toYCbCrCol_noShared(int Nfil, int Ncol, unsigned char *z) {
       z[ind+2] = Cr;
     }
   }
-}
+
 
 
 __global__ void YtoRGBBlock_shared(int Nfil, int Ncol, unsigned char *input_ptr, int *histogram_equalized) {
@@ -350,35 +349,17 @@ int main(int argc, char** argv)
     CheckCudaError((char *) "Copiar Datos Host --> Device", __LINE__);
     cudaEventRecord(E1, 0);
     cudaEventSynchronize(E1);
-    
-    dim3 dimGrid(nBlocks, 1, 1);
-    dim3 dimBlock(nThreads, 1, 1);
-    /*
-    //kernel
-    toYCbCr<<<dimGrid, dimBlock>>>(N, dZ);
-    cudaDeviceSynchronize();
-    CheckCudaError((char *) "Invocar Kernel", __LINE__);
-    cudaEventRecord(E2, 0);
-    cudaEventSynchronize(E2);
+    ;
 
-    
-    int nThreadsCol = 16 * 16;
-    int nBlocksCol = (width + nThreadsCol - 1)/nThreadsCol;  // Funciona bien en cualquier caso
-    dim3 dimGridCol(nBlocksCol, 1, 1);
-    dim3 dimBlockCol(nThreadsCol, 1, 1);
+
+    nThreads = THREADS;
+    nBlocksN = (height+nThreads-1)/nThreads;     
+    nBlocksM = (width+nThreads-1)/nThreads; 
+
+    dim3 dimGrid(nBlocksM, nBlocksN, 1);
+    dim3 dimBlock(nThreads, nThreads, 1);
     //kernel
-    toYCbCrFil<<<dimGridCol, dimBlockCol>>>(height, width, dZ);
-    cudaDeviceSynchronize();
-    CheckCudaError((char *) "Invocar Kernel", __LINE__);
-    cudaEventRecord(E2, 0);
-    cudaEventSynchronize(E2);
-    */
-    int nThreadsFil = 16 * 16;
-    int nBlocksFil = (height + nThreadsFil - 1)/nThreadsFil;  // Funciona bien en cualquier caso
-    dim3 dimGridFil(1, nBlocksFil, 1);
-    dim3 dimBlockFil(1, nThreadsFil, 1);
-    //kernel
-    toYCbCrFil<<<dimGridFil, dimBlockFil>>>(height, width, dZ);
+    toYCbCrCol_Shared<<<dimGrid, dimBlock>>>(height, width, dZ);
     cudaDeviceSynchronize();
     CheckCudaError((char *) "Invocar Kernel", __LINE__);
     cudaEventRecord(E2, 0);
@@ -418,9 +399,7 @@ int main(int argc, char** argv)
     CheckCudaError((char *) "Copiar Datos Host ---> Device", __LINE__);
     cudaEventRecord(E6, 0);
     cudaEventSynchronize(E6);
-    dim3 blockSizeB(16, 16);
-    dim3 gridSizeB((width + 15) / 16, (height + 15) / 16);
-    YtoRGB_shared<<<gridSizeB, blockSizeB>>>(height, width, dZ, d_hist);
+    YtoRGB_shared<<<dimGrid, dimBlock>>>(height, width, dZ, d_hist);
     CheckCudaError((char *) "invocar Kernel YtoRGB", __LINE__);
     // Obtener resultado
     cudaEventRecord(E7, 0);
