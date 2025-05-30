@@ -8,7 +8,7 @@
 using namespace std;
 
 #define PINNED 0
-#define THREADS 32
+#define THREADS 16
 #define SHARED 0
 
 
