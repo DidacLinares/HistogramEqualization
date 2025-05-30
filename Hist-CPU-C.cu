@@ -173,7 +173,7 @@ int main(int argc, char** argv)
     unsigned int nBlocks, nThreads;
 
     cudaEvent_t E0, E1, E2, E3, E4, E5, E6, E7, E8, E9, E10, E11;
-    float TiempoTotal, TiempoKernel;
+    float TiempoTotal;
     float TiempoHtD, TiempoDtH;
     float t1, t2, t3, t4, t5, TiempoSEQ, TiempoSEQ_RGBtoY, TiempoSEQ_YtoRGB,
     TiempoSEQ_Histo, TiempoSEQ_HistoEqualization;
@@ -277,12 +277,12 @@ int main(int argc, char** argv)
     
 
     
-    int nThreadsCol = THREADS * THREADS;
-    int nBlocksCol = (width + nThreadsCol - 1)/nThreadsCol;  // Funciona bien en cualquier caso
-    dim3 dimGridCol(nBlocksCol, 1, 1);
-    dim3 dimBlockCol(nThreadsCol, 1, 1);
+    nThreads = THREADS * THREADS;
+    nBlocks = (width + nThreads - 1)/nThreads;  // Funciona bien en cualquier caso
+    dim3 dimGrid(nBlocks, 1, 1);
+    dim3 dimBlock(nThreads, 1, 1);
     //kernel
-    toYCbCrCol<<<dimGridCol, dimBlockCol>>>(height, width, dZ);
+    toYCbCrCol<<<dimGrid, dimBlock>>>(height, width, dZ);
     cudaDeviceSynchronize();
     CheckCudaError((char *) "Invocar Kernel", __LINE__);
     cudaEventRecord(E2, 0);
@@ -322,7 +322,7 @@ int main(int argc, char** argv)
     CheckCudaError((char *) "Copiar Datos Host ---> Device", __LINE__);
     cudaEventRecord(E6, 0);
     cudaEventSynchronize(E6);
-    YtoRGBcol<<<dimGridCol, dimBlockCol>>>(height,width, dZ,d_hist);
+    YtoRGBcol<<<dimGrid, dimBlock>>>(height,width, dZ,d_hist);
     CheckCudaError((char *) "invocar Kernel YtoRGB", __LINE__);
     
     cudaEventRecord(E7, 0);

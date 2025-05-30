@@ -8,7 +8,7 @@
 using namespace std;
 
 #define PINNED 0
-#define THREADS 16
+#define THREADS 32
 #define SHARED 0
 
 
@@ -24,9 +24,9 @@ __global__ void toYCbCrBlock_Shared(int Nfil, int Ncol, unsigned char *input_ptr
     int tx = threadIdx.x;
     int ty = threadIdx.y;
 
-    __shared__ unsigned char tile_Y[16][16];
-    __shared__ unsigned char tile_Cb[16][16];
-    __shared__ unsigned char tile_Cr[16][16];
+    __shared__ unsigned char tile_Y[THREADS][THREADS];
+    __shared__ unsigned char tile_Cb[THREADS][THREADS];
+    __shared__ unsigned char tile_Cr[THREADS][THREADS];
 
 
     if (i < Nfil && j < Ncol) {
@@ -56,11 +56,6 @@ __global__ void toYCbCrBlock_noShared(int Nfil, int Ncol, unsigned char *z) {
     int i = blockIdx.y * blockDim.y + threadIdx.y;
     int j = blockIdx.x * blockDim.x + threadIdx.x;
 
-    int tx = threadIdx.x;
-    int ty = threadIdx.y;
-
-
-
     if (i < Nfil && j < Ncol) {
       int ind = (i * Ncol + j) * 3;
 
@@ -87,9 +82,9 @@ __global__ void YtoRGBBlock_shared(int Nfil, int Ncol, unsigned char *input_ptr,
     int tx = threadIdx.x;
     int ty = threadIdx.y;
 
-    __shared__ unsigned char tile_Y[16][16];
-    __shared__ unsigned char tile_Cb[16][16];
-    __shared__ unsigned char tile_Cr[16][16];
+    __shared__ unsigned char tile_Y[THREADS][THREADS];
+    __shared__ unsigned char tile_Cb[THREADS][THREADS];
+    __shared__ unsigned char tile_Cr[THREADS][THREADS];
 
     if (i < Nfil && j < Ncol) {
         int ind = (i * Ncol + j) * 3;
@@ -243,10 +238,10 @@ int main(int argc, char** argv)
 {
     unsigned int N;
     unsigned int numBytes;
-    unsigned int nBlocks, nThreads;
+    unsigned int nThreads;
 
     cudaEvent_t E0, E1, E2, E3, E4, E5, E6, E7, E8, E9, E10, E11;
-    float TiempoTotal, TiempoKernel;
+    float TiempoTotal;
     float TiempoHtD, TiempoDtH;
     float t1, t2, t3, t4, t5, TiempoSEQ, TiempoSEQ_RGBtoY, TiempoSEQ_YtoRGB,
     TiempoSEQ_Histo, TiempoSEQ_HistoEqualization;
@@ -315,9 +310,6 @@ int main(int argc, char** argv)
 
     unsigned char *ima, *dZ;
     int *hist,*d_hist;
-    nThreads = THREADS;
-    nBlocks = (N + nThreads - 1)/nThreads;  // Funciona bien en cualquier caso
-    
 
     //Obtenir memoria host
     if (PINNED) {
@@ -363,8 +355,8 @@ int main(int argc, char** argv)
     CheckCudaError((char *) "Invocar Kernel", __LINE__);
     cudaEventRecord(E2, 0);
     cudaEventSynchronize(E2);
-    
-    
+
+
 
     int nThreads2 = 256;
     int nBlocks2 = (N + nThreads2 - 1)/nThreads2;  // Funciona bien en cualquier caso
@@ -437,7 +429,8 @@ int main(int argc, char** argv)
     
     printf("\n\n");
     printf("nThreads: %d\n", nThreads);
-    printf("nBlocks: %d\n", nBlocks);
+    printf("nBlocksN: %d\n", nBlocksN);
+    printf("nBlocksM: %d\n", nBlocksM);
     printf("Tiempo Global: %4.6f milseg\n", TiempoTotal);
     printf("Tiempo Kernel RGBtoY: %4.6f milseg\n", TiempoKernelRBGtoY);
     printf("Tiempo Kernel Histo: %4.6f milseg\n", TiempoHistoKernel);
