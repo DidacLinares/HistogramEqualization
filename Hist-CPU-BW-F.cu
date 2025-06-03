@@ -1,0 +1,453 @@
+#include <iostream>
+#include <numeric>
+#include <stdlib.h>
+#include <stdio.h>
+#include <sys/times.h>
+#include <sys/resource.h>
+
+using namespace std;
+
+#define PINNED 0
+#define THREADS 16
+
+
+#define STB_IMAGE_IMPLEMENTATION
+#include "stb_image.h"
+#define STB_IMAGE_WRITE_IMPLEMENTATION
+#include "stb_image_write.h"
+
+
+__global__ void toBW(int Nfil, int Ncol, unsigned char *z) {
+  int i = blockIdx.y * blockDim.y + threadIdx.y;
+  int ind = i*3*Ncol;
+  if (i < Nfil) {
+      for (int j=0; j<Ncol; j++, ind += 3) {
+        int r = z[ind+0];
+        int g = z[ind+1];
+        int b = z[ind+2];
+        
+        int BW = (int) (r + g + b) / 3;
+        z[ind+0] = BW;
+        z[ind+1] = BW;
+        z[ind+2] = BW;
+    }
+  }
+}
+
+  __global__ void BWtoRGBfil(int Nfil, int Ncol, unsigned char *input_ptr, int *histogram_equalized) {
+  int i = blockIdx.y * blockDim.y + threadIdx.y;
+  int ind = i * Ncol * 3;
+
+  if (i < Nfil) {
+    for (int j=0; j<Ncol; j++, ind+=3) {
+      int value_before = input_ptr[ind];
+      int value_after = histogram_equalized[value_before];
+
+      input_ptr[ind] = value_after;
+      input_ptr[ind+1] = value_after;
+      input_ptr[ind+2] = value_after;
+    
+    }
+  }
+}
+
+__global__ void histo_kernel(int N, unsigned char *input_ptr,  int *histogram_equalized ) {
+  __shared__ unsigned int temp[256];
+  temp[threadIdx.x] = 0;
+  __syncthreads();
+
+  int i = threadIdx.x + blockIdx.x * blockDim.x;
+  int ind = i*3;
+  int offset = blockDim.x * gridDim.x;
+
+  while (i < N) {
+    atomicAdd( &temp[input_ptr[ind]], 1);
+    i += offset;
+  } 
+  __syncthreads();
+
+  atomicAdd( &(histogram_equalized[threadIdx.x]), temp[threadIdx.x] );
+}
+
+
+
+char *fileIN, *fileOUT;
+unsigned char *image;
+int width, height, pixelWidth; //meta info de la imagen
+
+void CheckCudaError(char sms[], int line);
+float GetTime(void);
+bool testToYCbCr(unsigned char *ima, unsigned char *ori);
+
+int loadImg(char* fileIN, char* fileOUT)
+{
+  printf("Reading image...\n");
+  image = stbi_load(fileIN, &width, &height, &pixelWidth, 0);
+  if (!image) {
+    fprintf(stderr, "Couldn't load image.\n");
+    return (-1);
+  }
+  printf("Image Read. Width : %d, Height : %d, nComp: %d\n",width,height,pixelWidth);
+  return(0);
+
+}
+
+//Histogram Equalization with CPU
+static int eq_CPU_RBGtoY(unsigned char *input_ptr){
+
+    for (int i = 0; i< height*width*3; i+=3){
+      int r = input_ptr[i+0];
+      int g = input_ptr[i+1];
+      int b = input_ptr[i+2];
+
+      int BW = (int) (r + g + b) / 3;
+
+
+      input_ptr[i+0] = BW;
+      input_ptr[i+1] = BW;
+      input_ptr[i+2] = BW;
+    }
+    return 0;
+}
+
+static int eq_CPU_Histo(unsigned char *input_ptr,int* histogram){
+
+    for (int i = 0; i< height*width*3; i+=3){
+        histogram[input_ptr[i+0]] += 1;
+    }
+    return 0;
+}
+
+static int eq_CPU_Histo_Equalization(unsigned char *input_ptr,int* histogram,int* histogram_equalized){
+
+    int sum = 0;
+    for(int i = 0; i < 256; i++){
+        sum += histogram[i];
+        histogram_equalized[i] = (int) (((((float)sum - histogram[0]))/(((float)width*height - 1)))*255);
+    }
+
+    return 0;
+}
+
+static int eq_CPU_YtoRGB(unsigned char *input_ptr,int * histogram_equalized){
+
+    for (int i = 0; i< height*width*3; i+=3){
+        int value_before = input_ptr[i];
+        int value_after = histogram_equalized[value_before];
+
+        input_ptr[i] = value_after;
+
+        input_ptr[i] = value_after;
+        input_ptr[i+1] = value_after;
+        input_ptr[i+2] = value_after;
+    }
+
+    return 0;
+}
+
+int main(int argc, char** argv)
+{
+    unsigned int N;
+    unsigned int numBytes;
+    unsigned int nBlocks, nThreads;
+
+    cudaEvent_t E0, E1, E2, E3, E4, E5, E6, E7, E8, E9, E10, E11;
+    float TiempoTotal, TiempoKernel;
+    float TiempoHtD, TiempoDtH;
+    float t1, t2, t3, t4, t5, TiempoSEQ, TiempoSEQ_RGBtoY, TiempoSEQ_YtoRGB,
+    TiempoSEQ_Histo, TiempoSEQ_HistoEqualization;
+    string output_name;
+
+      
+
+    if (argc!=2) {
+      printf("Command line: %s image_path \n", argv[0]);
+      exit(EXIT_FAILURE);
+    }
+
+    cudaEventCreate(&E0);
+    cudaEventCreate(&E1);
+    cudaEventCreate(&E2);
+    cudaEventCreate(&E3);
+    cudaEventCreate(&E4);
+    cudaEventCreate(&E5);
+    cudaEventCreate(&E6);
+    cudaEventCreate(&E7);
+    cudaEventCreate(&E8);
+    cudaEventCreate(&E9);
+    cudaEventCreate(&E10);
+    cudaEventCreate(&E11);
+    char *input = argv[1];
+    char output[] = "out_seq.jpg";
+    
+    if (loadImg(input, output) == 0);
+    else
+        return (-1);
+    output_name = "output_pixel_CPU_test.jpg";
+
+    const char* name1 = output_name.c_str();
+    N = height*width;
+    numBytes = N * 3*sizeof(unsigned char);
+    unsigned char *originalImage = (unsigned char*)malloc(numBytes);
+    memcpy(originalImage,image,numBytes);
+
+    printf("Starting to process seq.. \n");
+    t1=GetTime();
+    eq_CPU_RBGtoY(image);
+    t2=GetTime();
+    int histogram[256] = {0};
+    eq_CPU_Histo(image,histogram);
+    t3=GetTime();
+    int histogram_equalized[256] = {0};
+    eq_CPU_Histo_Equalization(image,histogram,histogram_equalized);
+    t4=GetTime();
+    eq_CPU_YtoRGB(image,histogram_equalized);
+    t5=GetTime();
+
+    TiempoSEQ = (t5 - t1);
+    TiempoSEQ_RGBtoY = (t2-t1);
+    TiempoSEQ_Histo = (t3-t2);
+    TiempoSEQ_HistoEqualization = (t4-t3);
+    TiempoSEQ_YtoRGB = (t5-t4);
+    
+    //Save the image
+    printf("Saving output image..\n");
+    output_name = "output_pixel_CPU.jpg";
+
+    const char* name2 = output_name.c_str();
+    stbi_write_png(name2 ,width,height,pixelWidth,image,0);
+
+    printf("Image saved!\n");
+
+    unsigned char *ima, *dZ;
+    int *hist,*d_hist;
+    nThreads = THREADS * THREADS;
+    nBlocks = (height + nThreads - 1)/nThreads;  // Funciona bien en cualquier caso
+
+    dim3 dimGrid(1, nBlocks, 1);
+    dim3 dimBlock(1, nThreads, 1);
+
+    //Obtenir memoria host
+    if (PINNED) {
+    // Obtiene Memoria [pinned] en el host
+    cudaMallocHost((unsigned char**)&ima, numBytes);
+    cudaMallocHost((int**)&hist, 256*sizeof(int));
+    }
+    else {
+      // Obtener Memoria en el host
+      ima = (unsigned char*) malloc(numBytes);  
+      hist = (int*) malloc(256*sizeof(int));
+    }    
+
+    cudaEventRecord(E0, 0);
+    cudaEventSynchronize(E0);
+
+    //Obtenir memoria device
+    cudaMalloc((float**)&dZ, numBytes); 
+
+    cudaMalloc((float**)&d_hist, 256*sizeof(int)); 
+
+    CheckCudaError((char *) "Obtener Memoria en el device", __LINE__); 
+    //Copiar a device
+    cudaMemcpy(dZ, originalImage, numBytes, cudaMemcpyHostToDevice);
+    
+    for(int i = 0; i < 256; ++i) hist[i] = 0;
+    cudaMemcpy(d_hist, hist, 256*sizeof(int), cudaMemcpyHostToDevice);
+
+    CheckCudaError((char *) "Copiar Datos Host --> Device", __LINE__);
+    cudaEventRecord(E1, 0);
+    cudaEventSynchronize(E1);
+
+
+    //kernel
+    toBW<<<dimGrid, dimBlock>>>(height, width, dZ);
+    cudaDeviceSynchronize();
+    CheckCudaError((char *) "Invocar Kernel", __LINE__);
+    cudaEventRecord(E2, 0);
+    cudaEventSynchronize(E2);
+
+    int nThreads2 = 256;
+    int nBlocks2 = (N + nThreads2 - 1)/nThreads2;  // Funciona bien en cualquier caso
+    dim3 dimGrid2(nBlocks2, 1, 1);
+    dim3 dimBlock2(nThreads2, 1, 1);
+
+    histo_kernel<<<dimGrid2, dimBlock2>>>(N, dZ, d_hist);
+
+    cudaDeviceSynchronize();
+    CheckCudaError((char *) "invocar Histo Kernel", __LINE__);
+    cudaEventRecord(E3, 0);
+    cudaEventSynchronize(E3);
+    cudaMemcpy(hist, d_hist, 256*sizeof(int), cudaMemcpyDeviceToHost); 
+    cudaDeviceSynchronize(); 
+
+    CheckCudaError((char *) "Copiar Datos Device --> Host", __LINE__);
+    cudaEventRecord(E4, 0);
+    cudaEventSynchronize(E4);
+    int sum = 0;
+
+    for(int i = 0; i < 256; i++){
+        sum += hist[i];
+        hist[i] = (int) (((((float)sum - hist[0]))/(((float)width*height - 1)))*255);
+
+    }
+    cudaEventRecord(E5, 0);
+    cudaEventSynchronize(E5);
+    cudaMemcpy(d_hist, hist, 256*sizeof(int), cudaMemcpyHostToDevice);
+
+    cudaDeviceSynchronize(); 
+    CheckCudaError((char *) "Copiar Datos Host ---> Device", __LINE__);
+    cudaEventRecord(E6, 0);
+    cudaEventSynchronize(E6);
+    BWtoRGBfil<<<dimGrid, dimBlock>>>(height,width, dZ,d_hist);
+    CheckCudaError((char *) "invocar Kernel YtoRGB", __LINE__);
+    
+    cudaEventRecord(E7, 0);
+    cudaEventSynchronize(E7);
+    cudaMemcpy(ima, dZ, numBytes, cudaMemcpyDeviceToHost); 
+    CheckCudaError((char *) "Copiar Datos Device --> Host", __LINE__);
+    
+    //Alliberar memoria
+    cudaDeviceSynchronize();
+    cudaEventRecord(E8, 0);
+    cudaEventSynchronize(E8);
+    cudaFree(dZ);
+    cudaFree(d_hist);
+ 
+    float TiempoKernelRBGtoY, TiempoKernelYtoRGB, TiempoHistoKernel, 
+    TiempoHistoToCPU, TiempoCalculoCPU,TiempoHistoToGPU;
+    cudaEventElapsedTime(&TiempoTotal,  E0, E8);
+    cudaEventElapsedTime(&TiempoKernelRBGtoY, E1, E2);
+    cudaEventElapsedTime(&TiempoHistoKernel, E2, E3);
+    cudaEventElapsedTime(&TiempoHistoToCPU, E3, E4);
+    cudaEventElapsedTime(&TiempoCalculoCPU, E4, E5);
+    cudaEventElapsedTime(&TiempoHistoToGPU, E5, E6);
+    cudaEventElapsedTime(&TiempoKernelYtoRGB, E6, E7);
+    cudaEventElapsedTime(&TiempoHtD, E0, E1);
+    cudaEventElapsedTime(&TiempoDtH, E7, E8);
+    
+    printf("Saving output image2..\n");
+    stbi_write_png("imatge_kernel.jpg" ,width,height,pixelWidth,ima,0);
+    if(!testToYCbCr(ima, originalImage)) {
+      printf("Image is not converted to YCbCr correctly\n");
+    stbi_write_png("imatge_original.jpg" ,width,height,pixelWidth,originalImage,0);
+
+      exit(EXIT_FAILURE);
+    }
+
+    
+    printf("\n\n");
+    printf("nThreads: %d\n", nThreads);
+    printf("nBlocks: %d\n", nBlocks);
+    printf("Tiempo Global: %4.6f milseg\n", TiempoTotal);
+    printf("Tiempo Kernel RGBtoY: %4.6f milseg\n", TiempoKernelRBGtoY);
+    printf("Tiempo Kernel Histo: %4.6f milseg\n", TiempoHistoKernel);
+    printf("Tiempo Histo to CPU: %4.6f milseg\n", TiempoHistoToCPU);
+    printf("Tiempo calculo CPU Histo: %4.6f milseg\n", TiempoCalculoCPU);
+    printf("Tiempo Histo to GPU: %4.6f milseg\n", TiempoHistoToGPU);
+    printf("Tiempo Kernel YtoRGB: %4.6f milseg\n", TiempoKernelYtoRGB);
+    printf("Tiempo HtD: %4.6f milseg\n", TiempoHtD);
+    printf("Tiempo DtH: %4.6f milseg\n", TiempoDtH);
+    printf("Tiempo SEQ RGBtoY: %4.6f milseg\n", TiempoSEQ_RGBtoY);
+    printf("Tiempo SEQ Histo: %4.6f milseg\n", TiempoSEQ_Histo);
+    printf("Tiempo SEQ HistoEqualization: %4.6f milseg\n", TiempoSEQ_HistoEqualization);
+    printf("Tiempo SEQ YtoRGB: %4.6f milseg\n", TiempoSEQ_YtoRGB);
+    printf("Tiempo SEQ total: %4.6f milseg\n", TiempoSEQ);
+
+    cudaEventDestroy(E0); 
+    cudaEventDestroy(E1); 
+    cudaEventDestroy(E2); 
+    cudaEventDestroy(E3); 
+    cudaEventDestroy(E4); 
+    cudaEventDestroy(E5);
+    cudaEventDestroy(E6); 
+    cudaEventDestroy(E7); 
+    cudaEventDestroy(E8); 
+    cudaEventDestroy(E9); 
+    cudaEventDestroy(E10); 
+    cudaEventDestroy(E11);
+
+    // Test resultat 
+
+    return 0;
+}
+
+void CheckCudaError(char sms[], int line) {
+  cudaError_t error;
+ 
+  error = cudaGetLastError();
+  if (error) {
+    printf("(ERROR) %s - %s in %s at line %d\n", sms, cudaGetErrorString(error), __FILE__, line);
+    exit(EXIT_FAILURE);
+  }
+}
+
+float GetTime(void)        {
+  struct timeval tim;
+  struct rusage ru;
+  getrusage(RUSAGE_SELF, &ru);
+  tim=ru.ru_utime;
+  return ((double)tim.tv_sec + (double)tim.tv_usec / 1000000.0)*1000.0;
+}
+
+bool testToYCbCr(unsigned char *ima, unsigned char *ori) {
+  unsigned char *compare = ori;
+  int histogram[256] = {0};
+  for (int i = 0; i< height*width*3; i+=3){
+        int r = compare[i+0];
+        int g = compare[i+1];
+        int b = compare[i+2];
+
+        int BW = (int) (r + g + b) / 3;
+        compare[i+0] = BW;
+        compare[i+1] = BW;
+        compare[i+2] = BW;
+
+        histogram[BW] += 1;
+    }
+    //Save the image
+    /*
+    string output_name;
+    output_name = "output_pixel_tested.jpg";
+    const char* name1 = output_name.c_str();
+    stbi_write_png(name1 ,width,height,pixelWidth,ima,0);
+    //Save the image
+
+    output_name = "output_pixel_originalTest.jpg";
+    const char* name2 = output_name.c_str();
+    stbi_write_png(name2 ,width,height,pixelWidth,ori,0);*/
+    int sum = 0;
+    int histogram_equalized[256] = {0};
+    for(int i = 0; i < 256; i++){
+        sum += histogram[i];
+        histogram_equalized[i] = (int) (((((float)sum - histogram[0]))/(((float)width*height - 1)))*255);
+
+    }
+    for (int i = 0; i< height*width*3; i+=3){
+        int value_before = compare[i];
+        int value_after = histogram_equalized[value_before];
+
+        compare[i] = value_after;
+        compare[i+1] = value_after;
+        compare[i+2] = value_after;
+        
+    }
+
+for (int i = 0; i < height * width * 3; i += 3) {
+    if (abs((int)ima[i+0] - (int)compare[i+0]) > 0 ||
+        abs((int)ima[i+1] - (int)compare[i+1]) > 0 ||
+        abs((int)ima[i+2] - (int)compare[i+2]) > 0) {
+
+        printf("Mismatch at pixel %d: \n", i);
+        printf("Y  GPU: %d, CPU: %d\n", ima[i+0], compare[i+0]);
+        printf("Cb GPU: %d, CPU: %d\n", ima[i+1], compare[i+1]);
+        printf("Cr GPU: %d, CPU: %d\n", ima[i+2], compare[i+2]);
+    }
+   if (ima[i+0] != compare[i+0] ||
+       ima[i+1] != compare[i+1] ||
+       ima[i+2] != compare[i+2]) {
+        return false;
+        }
+}
+    
+    return true;
+}

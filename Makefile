@@ -18,7 +18,19 @@ OBJE        = Hist-CPU-E.o
 EXEB        = Hist-CPU-B.exe
 OBJB        = Hist-CPU-B.o
 
-default: $(EXEF) $(EXEC) $(EXEE) $(EXEB)
+EXEWE        = Hist-CPU-BW-E.exe
+OBJWE        = Hist-CPU-BW-E.o
+
+EXEWC        = Hist-CPU-BW-C.exe
+OBJWC        = Hist-CPU-BW-C.o
+
+EXEWF        = Hist-CPU-BW-F.exe
+OBJWF        = Hist-CPU-BW-F.o
+
+EXEWB        = Hist-CPU-BW-B.exe
+OBJWB        = Hist-CPU-BW-B.o
+
+default: $(EXEF) $(EXEC) $(EXEE) $(EXEB) $(EXEWE) $(EXEWC) $(EXEWF) $(EXEWB)
 
 files: $(EXEF)
 
@@ -40,6 +52,19 @@ Hist-CPU-E.o: Hist-CPU-E.cu
 Hist-CPU-B.o: Hist-CPU-B.cu
 	$(NVCC) -c -o $@ Hist-CPU-B.cu $(NVCC_FLAGS) -I/Soft/stb/20200430
 
+Hist-CPU-BW-E.o: Hist-CPU-BW-E.cu
+	$(NVCC) -c -o $@ Hist-CPU-BW-E.cu $(NVCC_FLAGS) -I/Soft/stb/20200430
+
+Hist-CPU-BW-C.o: Hist-CPU-BW-C.cu
+	$(NVCC) -c -o $@ Hist-CPU-BW-C.cu $(NVCC_FLAGS) -I/Soft/stb/20200430
+
+Hist-CPU-BW-F.o: Hist-CPU-BW-F.cu
+	$(NVCC) -c -o $@ Hist-CPU-BW-F.cu $(NVCC_FLAGS) -I/Soft/stb/20200430
+
+
+Hist-CPU-BW-B.o: Hist-CPU-BW-B.cu
+	$(NVCC) -c -o $@ Hist-CPU-BW-B.cu $(NVCC_FLAGS) -I/Soft/stb/20200430
+
 $(EXEF): $(OBJF)
 	$(NVCC) $(OBJF) -o $(EXEF) $(LD_FLAGS)
 
@@ -52,5 +77,17 @@ $(EXEE): $(OBJE)
 $(EXEB): $(OBJB)
 	$(NVCC) $(OBJB) -o $(EXEB) $(LD_FLAGS)
 
+$(EXEWE): $(OBJWE)
+	$(NVCC) $(OBJWE) -o $(EXEWE) $(LD_FLAGS)
+
+$(EXEWC): $(OBJWC)
+	$(NVCC) $(OBJWC) -o $(EXEWC) $(LD_FLAGS)
+
+$(EXEWF): $(OBJWF)
+	$(NVCC) $(OBJWF) -o $(EXEWF) $(LD_FLAGS)
+
+$(EXEWB): $(OBJWB)
+	$(NVCC) $(OBJWB) -o $(EXEWB) $(LD_FLAGS)
+
 clean:
-	rm -rf *.o *.exe *.jpg
+	rm -rf *.o *.exe *.jpg submit*
