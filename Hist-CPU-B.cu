@@ -99,9 +99,10 @@ __global__ void YtoRGBBlock_shared(int Nfil, int Ncol, unsigned char *input_ptr,
         int Cb = tile_Cb[ty][tx];
         int Cr = tile_Cr[ty][tx];
 
-        int R = max(0, min(255, (int)(Y_eq + 1.402 * (Cr - 128))));
-        int G = max(0, min(255, (int)(Y_eq - 0.344136 * (Cb - 128) - 0.714136 * (Cr - 128))));
-        int B = max(0, min(255, (int)(Y_eq + 1.772 * (Cb - 128))));
+  
+        int R = max(0, min(255, (int) (Y_eq + ((1402*(Cr-128))/1000) )));
+        int G = max(0, min(255, (int) (Y_eq - ((344136*(Cb-128) + 714136*(Cr-128))/1000000))));
+        int B = max(0, min(255, (int) (Y_eq + ((1772*(Cb- 128))/1000))));
 
         input_ptr[ind + 0] = R;
         input_ptr[ind + 1] = G;
@@ -122,9 +123,9 @@ __global__ void YtoRGBBlock_noShared(int Nfil, int Ncol, unsigned char *input_pt
 
         unsigned char Y_eq = histogram_equalized[Y];
 
-        int R = max(0, min(255, (int)(Y_eq + 1.402 * (Cr - 128))));
-        int G = max(0, min(255, (int)(Y_eq - 0.344136 * (Cb - 128) - 0.714136 * (Cr - 128))));
-        int B = max(0, min(255, (int)(Y_eq + 1.772 * (Cb - 128))));
+        int R = max(0, min(255, (int) (Y_eq + ((1402*(Cr-128))/1000) )));
+        int G = max(0, min(255, (int) (Y_eq - ((344136*(Cb-128) + 714136*(Cr-128))/1000000))));
+        int B = max(0, min(255, (int) (Y_eq + ((1772*(Cb- 128))/1000))));
 
         input_ptr[ind + 0] = R;
         input_ptr[ind + 1] = G;
@@ -222,9 +223,10 @@ static int eq_CPU_YtoRGB(unsigned char *input_ptr,int * histogram_equalized){
         int cb = input_ptr[i+1];
         int cr = input_ptr[i+2];
 
-        int R = max(0, min(255, (int) (y + 1.402*(cr-128))));
-        int G = max(0, min(255, (int) (y - 0.344136*(cb-128) - 0.714136*(cr-128))));
-        int B = max(0, min(255, (int) (y + 1.772*(cb- 128))));
+        int R = max(0, min(255, (int) (y + ((1402*(cr-128))/1000) )));
+        int G = max(0, min(255, (int) (y - ((344136*(cb-128) + 714136*(cr-128))/1000000))));
+        int B = max(0, min(255, (int) (y + ((1772*(cb- 128))/1000))));
+
 
         input_ptr[i+0] = R;
         input_ptr[i+1] = G;
@@ -527,9 +529,9 @@ bool testToYCbCr(unsigned char *ima, unsigned char *ori) {
         int cb = compare[i+1];
         int cr = compare[i+2];
           
-        int R = max(0, min(255, (int) (y + 1.402*(cr-128))));
-        int G = max(0, min(255, (int) (y - 0.344136*(cb-128) - 0.714136*(cr-128))));
-        int B = max(0, min(255, (int) (y + 1.772*(cb- 128))));
+        int R = max(0, min(255, (int) (y + ((1402*(cr-128))/1000) )));
+        int G = max(0, min(255, (int) (y - ((344136*(cb-128) + 714136*(cr-128))/1000000))));
+        int B = max(0, min(255, (int) (y + ((1772*(cb- 128))/1000))));
 
         compare[i+0] = R;
         compare[i+1] = G;
