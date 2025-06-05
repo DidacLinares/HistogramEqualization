@@ -9,7 +9,7 @@ using namespace std;
 
 #define PINNED 0
 #define THREADS 16
-#define SHARED 0
+#define SHARED 1
 
 
 #define STB_IMAGE_IMPLEMENTATION
@@ -352,7 +352,12 @@ int main(int argc, char** argv)
     dim3 dimGrid(nBlocksM, nBlocksN, 1);
     dim3 dimBlock(nThreads, nThreads, 1);
     //kernel
-    toYCbCrBlock_Shared<<<dimGrid, dimBlock>>>(height, width, dZ);
+    if(SHARED) {
+      toYCbCrBlock_Shared<<<dimGrid, dimBlock>>>(height, width, dZ);
+    }
+    else {
+      toYCbCrBlock_noShared<<<dimGrid, dimBlock>>>(height, width, dZ);
+    }
     cudaDeviceSynchronize();
     CheckCudaError((char *) "Invocar Kernel", __LINE__);
     cudaEventRecord(E2, 0);
@@ -392,7 +397,12 @@ int main(int argc, char** argv)
     CheckCudaError((char *) "Copiar Datos Host ---> Device", __LINE__);
     cudaEventRecord(E6, 0);
     cudaEventSynchronize(E6);
-    YtoRGBBlock_shared<<<dimGrid, dimBlock>>>(height, width, dZ, d_hist);
+    if(SHARED) {
+      YtoRGBBlock_shared<<<dimGrid, dimBlock>>>(height, width, dZ, d_hist);
+    }
+    else {
+      YtoRGBBlock_noShared<<<dimGrid, dimBlock>>>(height, width, dZ, d_hist);
+    }
     CheckCudaError((char *) "invocar Kernel YtoRGB", __LINE__);
     // Obtener resultado
     cudaEventRecord(E7, 0);
