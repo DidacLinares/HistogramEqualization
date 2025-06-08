@@ -257,9 +257,9 @@ int main(int argc, char** argv)
     cudaEventSynchronize(E0);
 
     //Obtenir memoria device
-    cudaMalloc((float**)&dZ, numBytes); 
+    cudaMalloc((unsigned char**)&dZ, numBytes); 
 
-    cudaMalloc((float**)&d_hist, 256*sizeof(int)); 
+    cudaMalloc((int**)&d_hist, 256*sizeof(int)); 
 
     CheckCudaError((char *) "Obtener Memoria en el device", __LINE__); 
     //Copiar a device
