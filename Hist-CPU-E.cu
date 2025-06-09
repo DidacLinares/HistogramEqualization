@@ -17,7 +17,7 @@ using namespace std;
 #include "stb_image_write.h"
 
 
-__global__ void toYCbCr(int N, unsigned char *z) {
+__global__ void toYCbCr1X1(int N, unsigned char *z) {
   int i = blockIdx.x * blockDim.x + threadIdx.x;
   int ind = i*3;
   if (i < N) {
@@ -276,35 +276,11 @@ int main(int argc, char** argv)
     dim3 dimBlock(nThreads, 1, 1);
     
     //kernel
-    toYCbCr<<<dimGrid, dimBlock>>>(N, dZ);
+    toYCbCr1X1<<<dimGrid, dimBlock>>>(N, dZ);
     cudaDeviceSynchronize();
     CheckCudaError((char *) "Invocar Kernel", __LINE__);
     cudaEventRecord(E2, 0);
     cudaEventSynchronize(E2);
-
-    /*
-    int nThreadsCol = 16 * 16;
-    int nBlocksCol = (width + nThreadsCol - 1)/nThreadsCol;  // Funciona bien en cualquier caso
-    dim3 dimGridCol(nBlocksCol, 1, 1);
-    dim3 dimBlockCol(nThreadsCol, 1, 1);
-    //kernel
-    toYCbCrFil<<<dimGridCol, dimBlockCol>>>(height, width, dZ);
-    cudaDeviceSynchronize();
-    CheckCudaError((char *) "Invocar Kernel", __LINE__);
-    cudaEventRecord(E2, 0);
-    cudaEventSynchronize(E2);
-    
-    int nThreadsFil = 16 * 16;
-    int nBlocksFil = (height + nThreadsFil - 1)/nThreadsFil;  // Funciona bien en cualquier caso
-    dim3 dimGridFil(1, nBlocksFil, 1);
-    dim3 dimBlockFil(1, nThreadsFil, 1);
-    //kernel
-    toYCbCrFil<<<dimGridFil, dimBlockFil>>>(height, width, dZ);
-    cudaDeviceSynchronize();
-    CheckCudaError((char *) "Invocar Kernel", __LINE__);
-    cudaEventRecord(E2, 0);
-    cudaEventSynchronize(E2);
-    */
     
 
     int nThreads2 = 256;
@@ -343,21 +319,6 @@ int main(int argc, char** argv)
     cudaEventSynchronize(E6);
     YtoRGB1X1<<<dimGrid, dimBlock>>>(N, dZ,d_hist);
     CheckCudaError((char *) "invocar Kernel YtoRGB", __LINE__);
-    /*int nThreadsf = 16 * 16;
-    int nBlocksf = (height + nThreadsf - 1)/nThreadsf;  // Funciona bien en cualquier caso
-
-    dim3 dimGridF(1, nBlocksf, 1);
-    dim3 dimBlockF(1, nThreadsf, 1);
-    YtoRGBfil<<<dimGridF, dimBlockF>>>(height,width, dZ,d_hist);*/
-    
-    /*int nThreadsc = 16 * 16;
-    // nBlocks = Ncol/nThreads;  // Solo funciona bien si Ncol multiplo de nThreads
-    int nBlocksc = (width + nThreadsc - 1)/nThreadsc;  // Funciona bien en cualquier caso
-
-    dim3 dimGridC(nBlocksc, 1, 1);
-    dim3 dimBlockC(nThreadsc, 1, 1);
-    YtoRGBcol<<<dimGridC, dimBlockC>>>(height,width, dZ,d_hist);*/
-
     cudaEventRecord(E7, 0);
     cudaEventSynchronize(E7);
 

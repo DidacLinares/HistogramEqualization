@@ -17,7 +17,7 @@ using namespace std;
 #include "stb_image_write.h"
 
 
-__global__ void toBW(int N, unsigned char *z) {
+__global__ void toBW1X1(int N, unsigned char *z) {
   int i = blockIdx.x * blockDim.x + threadIdx.x;
   int ind = i*3;
   if (i < N) {
@@ -255,7 +255,7 @@ int main(int argc, char** argv)
     dim3 dimBlock(nThreads, 1, 1);
     
     //kernel
-    toBW<<<dimGrid, dimBlock>>>(N, dZ);
+    toBW1X1<<<dimGrid, dimBlock>>>(N, dZ);
     cudaDeviceSynchronize();
     CheckCudaError((char *) "Invocar Kernel", __LINE__);
     cudaEventRecord(E2, 0);

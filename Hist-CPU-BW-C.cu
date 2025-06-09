@@ -17,7 +17,7 @@ using namespace std;
 #include "stb_image_write.h"
 
 
-__global__ void toBW(int Nfil, int Ncol, unsigned char *z) {
+__global__ void toBWcol(int Nfil, int Ncol, unsigned char *z) {
   int j = blockIdx.x * blockDim.x + threadIdx.x;
   int ind = j*3;
   if (j < Ncol) {
@@ -34,7 +34,7 @@ __global__ void toBW(int Nfil, int Ncol, unsigned char *z) {
   }
 }
 
-__global__ void YtoRGBcol(int Nfil, int Ncol, unsigned char *input_ptr, int *histogram_equalized) { 
+__global__ void BWtoRGBcol(int Nfil, int Ncol, unsigned char *input_ptr, int *histogram_equalized) { 
     int j = blockIdx.x * blockDim.x + threadIdx.x;
 
     if (j < Ncol) {
@@ -261,7 +261,7 @@ int main(int argc, char** argv)
     dim3 dimGrid(nBlocks, 1, 1);
     dim3 dimBlock(nThreads, 1, 1);
     //kernel
-    toBW<<<dimGrid, dimBlock>>>(height, width, dZ);
+    toBWcol<<<dimGrid, dimBlock>>>(height, width, dZ);
     cudaDeviceSynchronize();
     CheckCudaError((char *) "Invocar Kernel", __LINE__);
     cudaEventRecord(E2, 0);
@@ -301,7 +301,7 @@ int main(int argc, char** argv)
     CheckCudaError((char *) "Copiar Datos Host ---> Device", __LINE__);
     cudaEventRecord(E6, 0);
     cudaEventSynchronize(E6);
-    YtoRGBcol<<<dimGrid, dimBlock>>>(height,width, dZ,d_hist);
+    BWtoRGBcol<<<dimGrid, dimBlock>>>(height,width, dZ,d_hist);
     CheckCudaError((char *) "invocar Kernel YtoRGB", __LINE__);
     
     cudaEventRecord(E7, 0);
