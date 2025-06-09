@@ -192,7 +192,7 @@ static int eq_CPU_Histo_Equalization(unsigned char *input_ptr,int* histogram,int
     return 0;
 }
 
-static int eq_CPU_BWtotRGB(unsigned char *input_ptr,int * histogram_equalized){
+static int eq_CPU_BWtoRGB(unsigned char *input_ptr,int * histogram_equalized){
 
     for (int i = 0; i< height*width*3; i+=3){
         int value_before = input_ptr[i];
@@ -264,7 +264,7 @@ int main(int argc, char** argv)
     int histogram_equalized[256] = {0};
     eq_CPU_Histo_Equalization(image,histogram,histogram_equalized);
     t4=GetTime();
-    eq_CPU_BWtotRGB(image,histogram_equalized);
+    eq_CPU_BWtoRGB(image,histogram_equalized);
     t5=GetTime();
 
     TiempoSEQ = (t5 - t1);
