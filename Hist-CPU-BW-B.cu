@@ -156,7 +156,7 @@ int loadImg(char* fileIN, char* fileOUT)
 }
 
 //Histogram Equalization with CPU
-static int eq_CPU_RBGtoY(unsigned char *input_ptr){
+static int eq_CPU_BW(unsigned char *input_ptr){
 
     for (int i = 0; i< height*width*3; i+=3){
       int r = input_ptr[i+0];
@@ -192,7 +192,7 @@ static int eq_CPU_Histo_Equalization(unsigned char *input_ptr,int* histogram,int
     return 0;
 }
 
-static int eq_CPU_YtoRGB(unsigned char *input_ptr,int * histogram_equalized){
+static int eq_CPU_BWtotRGB(unsigned char *input_ptr,int * histogram_equalized){
 
     for (int i = 0; i< height*width*3; i+=3){
         int value_before = input_ptr[i];
@@ -256,7 +256,7 @@ int main(int argc, char** argv)
 
     printf("Starting to process seq.. \n");
     t1=GetTime();
-    eq_CPU_RBGtoY(image);
+    eq_CPU_BW(image);
     t2=GetTime();
     int histogram[256] = {0};
     eq_CPU_Histo(image,histogram);
@@ -264,7 +264,7 @@ int main(int argc, char** argv)
     int histogram_equalized[256] = {0};
     eq_CPU_Histo_Equalization(image,histogram,histogram_equalized);
     t4=GetTime();
-    eq_CPU_YtoRGB(image,histogram_equalized);
+    eq_CPU_BWtotRGB(image,histogram_equalized);
     t5=GetTime();
 
     TiempoSEQ = (t5 - t1);
