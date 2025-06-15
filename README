@@ -1,2 +1,19 @@
+# Instrucciones de compilación y ejecución
+
+## Compilación
 make
-./Hist-CPU.exe
+
+## Ejecución
+
+### Ecualización YCbrCr
+./Hist-CPU-X.exe nombre_archivo.jpg
+
+### Ecualización y filtro blanco y negro
+./Hist-CPU-BW-X.exe fitxer.jpg
+
+**Nota:**  
+`X` indica la versión de los kernels utilizados. Debe sustituirse por una de las siguientes opciones:  
+- `E` → elemento a elemento  
+- `F` → por filas  
+- `C` → por columnas
+- `B` → a bloques
