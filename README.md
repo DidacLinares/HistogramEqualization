@@ -8,6 +8,7 @@ make
 ### Ejecución en boada
 
 sbatch *.sh
+
 **Nota:**  
 El `*` hay que sustituirlo con uno de los siguientes:  
 - `jobY3080LargeImage` → Algoritmo YCbCr con imagen grande en la GPU RTX 3080  
