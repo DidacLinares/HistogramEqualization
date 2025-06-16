@@ -5,7 +5,7 @@ make
 
 ## Ejecución
 
-### Ejecucion en boada
+### Ejecución en boada
 
 sbatch *.sh
 **Nota:**  
